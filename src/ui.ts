@@ -614,6 +614,21 @@ export function renderHomePage(opts: {
       </nav>
 
       ${DRIVE_MODAL_HTML}
+  <div id="name-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="name-modal-title">
+    <div class="modal-card modal-card-sm">
+      <div>
+        <span class="tag tag-crimson mono">MASUK ROOM</span>
+        <h2 id="name-modal-title" style="font-size:18px; margin-top:8px;">Masukkan Nama Anda</h2>
+        <p class="muted" style="margin:6px 0 0; font-size:13px;">Nama ini tampil di kolom chat dan daftar penonton room.</p>
+      </div>
+      <form id="guest-name-form" style="display:grid; gap:10px;">
+        <label class="sr-only" for="guest-name-input">Nama tampilan</label>
+        <input id="guest-name-input" class="input" type="text" maxlength="24" enterkeyhint="go" placeholder="Masukkan nama Anda..." autocomplete="nickname" required />
+        <div id="guest-name-err" class="error-box" role="alert" style="display:none;"></div>
+        <button class="btn btn-primary" type="submit" style="min-height:44px; width:100%;">Masuk ke Room</button>
+      </form>
+    </div>
+  </div>
 
       <script>
         const HAS_GOOGLE = ${Boolean(opts.googleUser)};
@@ -1058,6 +1073,7 @@ export function renderRoomPage(opts: {
   inviteUrl: string | null;
   isCreator: boolean;
   hasGoogle?: boolean;
+  defaultName?: string | null;
 }): string {
   const cfg = safeJson({
     roomId: opts.roomId,
@@ -1066,6 +1082,7 @@ export function renderRoomPage(opts: {
     inviteUrl: opts.inviteUrl,
     isCreator: opts.isCreator,
     hasGoogle: Boolean(opts.hasGoogle),
+    defaultName: opts.defaultName ?? null,
   });
 
   const videoSrc = `/api/rooms/${encodeURIComponent(opts.roomId)}/video` +
@@ -1363,6 +1380,7 @@ export function renderRoomPage(opts: {
     }
     .queue-btn { min-height: 44px; min-width: 44px; padding: 8px 14px; font-size: 12px; }
     ${MODAL_CSS}
+    .modal-card-sm { max-width: 420px; height: auto; min-height: 0; }
   `;
 
   return `<!doctype html>
@@ -1508,6 +1526,21 @@ export function renderRoomPage(opts: {
     </div>
   </main>
   ${DRIVE_MODAL_HTML}
+  <div id="name-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="name-modal-title">
+    <div class="modal-card modal-card-sm">
+      <div>
+        <span class="tag tag-crimson mono">MASUK ROOM</span>
+        <h2 id="name-modal-title" style="font-size:18px; margin-top:8px;">Masukkan Nama Anda</h2>
+        <p class="muted" style="margin:6px 0 0; font-size:13px;">Nama ini tampil di kolom chat dan daftar penonton room.</p>
+      </div>
+      <form id="guest-name-form" style="display:grid; gap:10px;">
+        <label class="sr-only" for="guest-name-input">Nama tampilan</label>
+        <input id="guest-name-input" class="input" type="text" maxlength="24" enterkeyhint="go" placeholder="Masukkan nama Anda..." autocomplete="nickname" required />
+        <div id="guest-name-err" class="error-box" role="alert" style="display:none;"></div>
+        <button class="btn btn-primary" type="submit" style="min-height:44px; width:100%;">Masuk ke Room</button>
+      </form>
+    </div>
+  </div>
 
   <script>
     ${SW_REGISTER_SCRIPT}
@@ -1566,9 +1599,14 @@ export function renderRoomPage(opts: {
     const chatEmptyEl = document.getElementById("chat-empty");
     const chatForm = document.getElementById("chat-form");
     const chatInput = document.getElementById("chat-input");
+    const nameModal = document.getElementById("name-modal");
+    const guestNameForm = document.getElementById("guest-name-form");
+    const guestNameInput = document.getElementById("guest-name-input");
+    const guestNameErr = document.getElementById("guest-name-err");
 
     const savedName = localStorage.getItem("watchout_name") || "";
-    if (savedName) nameInput.value = savedName;
+    const initialName = CFG.defaultName || savedName;
+    if (initialName) nameInput.value = initialName;
 
     let ws = null;
     let myClientId = null;
@@ -2362,7 +2400,30 @@ export function renderRoomPage(opts: {
       }
     }, 5000);
 
-    connect();
+    if (!CFG.isCreator && !initialName) {
+      document.body.classList.add("modal-lock");
+      nameModal.classList.add("is-open");
+      guestNameInput.focus();
+      guestNameForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const val = guestNameInput.value.trim().slice(0, 24);
+        if (!val) {
+          guestNameErr.textContent = "Masukkan nama Anda terlebih dahulu.";
+          guestNameErr.style.display = "block";
+          guestNameInput.focus();
+          return;
+        }
+        guestNameErr.style.display = "none";
+        localStorage.setItem("watchout_name", val);
+        nameInput.value = val;
+        guestNameInput.blur();
+        nameModal.classList.remove("is-open");
+        document.body.classList.remove("modal-lock");
+        connect();
+      });
+    } else {
+      connect();
+    }
   </script>
 </body>
 </html>`;

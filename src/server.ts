@@ -229,6 +229,7 @@ export function createHandler(deps: AppDeps): (req: Request) => Promise<Response
         : null;
 
       const appUser = await deps.sessions.getAppUser(req);
+      const defaultName = appUser ?? (access.isCreator ? room.creatorName : session?.name ?? null);
       return new Response(
         renderRoomPage({
           roomId: room.id,
@@ -238,6 +239,7 @@ export function createHandler(deps: AppDeps): (req: Request) => Promise<Response
           inviteUrl,
           isCreator: access.isCreator,
           hasGoogle: Boolean(appUser && session),
+          defaultName,
         }),
         { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store" } },
       );
@@ -331,6 +333,7 @@ export function createHandler(deps: AppDeps): (req: Request) => Promise<Response
       if (!room) return new Response("Room tidak ditemukan", { status: 404 });
 
       const session = await deps.sessions.getSession(req);
+      const appUser = await deps.sessions.getAppUser(req);
       const access = authorizeRoomAccess(room, key, session);
       if (!access.allowed) return new Response("Akses ditolak", { status: 403 });
 
@@ -341,7 +344,7 @@ export function createHandler(deps: AppDeps): (req: Request) => Promise<Response
       const { socket, response } = Deno.upgradeWebSocket(req);
       deps.rooms.attachClient(room, socket, {
         isCreator: access.isCreator,
-        requestedName: url.searchParams.get("name"),
+        requestedName: url.searchParams.get("name") || appUser || session?.name,
         reconnect: url.searchParams.get("reconnect") === "1",
       });
       return response;

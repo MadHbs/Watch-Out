@@ -467,6 +467,16 @@ Deno.test("GET /api/rooms lists active rooms for logged-in users and removes clo
   assertEquals(listBody.rooms[0].creatorName, "Jihan");
   assertEquals(listBody.rooms[0].roomUrl, roomUrl);
 
+  const peerRoomHtml = await (
+    await handler(new Request(`http://localhost${roomUrl}`, { headers: { cookie: peerCookie } }))
+  ).text();
+  assertStringIncludes(peerRoomHtml, '"defaultName":"Najmi"');
+
+  const guestRoomHtml = await (await handler(new Request(`http://localhost${roomUrl}`))).text();
+  assertStringIncludes(guestRoomHtml, '"defaultName":null');
+  assertStringIncludes(guestRoomHtml, 'id="name-modal"');
+  assertStringIncludes(guestRoomHtml, 'id="guest-name-form"');
+
   const delRes = await handler(
     new Request(`http://localhost/api/rooms/${roomId}?key=${encodeURIComponent(roomKey)}`, {
       method: "DELETE",
