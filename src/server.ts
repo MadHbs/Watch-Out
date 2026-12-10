@@ -161,6 +161,14 @@ export function createHandler(deps: AppDeps): (req: Request) => Promise<Response
       }
     }
 
+    if (req.method === "GET" && pathname === "/api/rooms") {
+      const appUser = await deps.sessions.getAppUser(req);
+      if (!appUser) {
+        return Response.json({ error: "Silakan login terlebih dahulu." }, { status: 401 });
+      }
+      return Response.json({ rooms: await deps.rooms.listActiveRooms() });
+    }
+
     if (req.method === "POST" && pathname === "/api/rooms") {
       const appUser = await deps.sessions.getAppUser(req);
       if (!appUser) {

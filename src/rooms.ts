@@ -23,6 +23,7 @@ export interface ChatMessage {
   sender: string;
   text: string;
   sentAt: number;
+  kind?: "chat" | "system";
 }
 
 export interface RoomClient {
@@ -152,6 +153,76 @@ export class RoomStore {
       lastActivityAt: room.lastActivityAt,
     };
     await this.redisCmd(["SET", `wo:room:${room.id}`, JSON.stringify(snap), "EX", 86400]);
+    await this.redisCmd(["SADD", "wo:active_rooms", room.id]);
+  }
+
+  async listActiveRooms(): Promise<
+    Array<{
+      id: string;
+      fileName: string;
+      creatorName: string;
+      viewerCount: number;
+      playing: boolean;
+      roomUrl: string;
+      createdAt: number;
+    }>
+  > {
+    if (this.redis) {
+      const ids = await this.redisCmd<string[]>(["SMEMBERS", "wo:active_rooms"]);
+      if (Array.isArray(ids) && ids.length > 0) {
+        const keys = ids.map((id) => `wo:room:${id}`);
+        const rawList = await this.redisCmd<(string | null)[]>(["MGET", ...keys]);
+        if (Array.isArray(rawList)) {
+          const staleIds: string[] = [];
+          const active: Array<{
+            id: string;
+            fileName: string;
+            creatorName: string;
+            viewerCount: number;
+            playing: boolean;
+            roomUrl: string;
+            createdAt: number;
+          }> = [];
+          rawList.forEach((raw, idx) => {
+            const id = ids[idx];
+            if (!raw) {
+              staleIds.push(id);
+              return;
+            }
+            try {
+              const snap = JSON.parse(raw) as StoredRoomSnapshot;
+              const local = this.rooms.get(id);
+              active.push({
+                id: snap.id,
+                fileName: snap.file.name,
+                creatorName: snap.creatorName,
+                viewerCount: local ? local.clients.size : 0,
+                playing: snap.playback.playing,
+                roomUrl: `/r/${snap.id}?key=${encodeURIComponent(snap.inviteSecret)}`,
+                createdAt: snap.createdAt,
+              });
+            } catch {
+              staleIds.push(id);
+            }
+          });
+          if (staleIds.length) void this.redisCmd(["SREM", "wo:active_rooms", ...staleIds]);
+          return active.sort((a, b) => b.createdAt - a.createdAt);
+        }
+      }
+      return [];
+    }
+
+    return Array.from(this.rooms.values())
+      .map((room) => ({
+        id: room.id,
+        fileName: room.file.name,
+        creatorName: room.creatorName,
+        viewerCount: room.clients.size,
+        playing: room.playback.playing,
+        roomUrl: `/r/${room.id}?key=${encodeURIComponent(room.inviteSecret)}`,
+        createdAt: room.createdAt,
+      }))
+      .sort((a, b) => b.createdAt - a.createdAt);
   }
 
   async signRoomFile(roomId: string, fileId: string): Promise<string | undefined> {
@@ -362,7 +433,10 @@ export class RoomStore {
   async closeRoom(id: string): Promise<void> {
     const room = this.rooms.get(id);
     if (room) this.closeLocalRoom(room);
-    if (this.redis) await this.redisCmd(["DEL", `wo:room:${id}`]);
+    if (this.redis) {
+      await this.redisCmd(["DEL", `wo:room:${id}`]);
+      await this.redisCmd(["SREM", "wo:active_rooms", id]);
+    }
   }
 
   private ensureRedisSyncLoop(room: Room): void {
@@ -452,6 +526,17 @@ export class RoomStore {
       room.clients.set(clientId, client);
       room.lastActivityAt = Date.now();
       this.ensureRedisSyncLoop(room);
+      const joinMsg: ChatMessage = {
+        id: randomToken(6),
+        senderId: "system",
+        sender: "Sistem",
+        text: `${client.name} bergabung ke room`,
+        sentAt: Date.now(),
+        kind: "system",
+      };
+      // shortcut: in-memory last 100 messages per room, persist or paginate if long watch parties need full logs
+      room.messages.push(joinMsg);
+      if (room.messages.length > 100) room.messages.shift();
       this.send(client.socket, {
         type: "init",
         clientId,
@@ -468,6 +553,10 @@ export class RoomStore {
         viewers: this.listViewers(room),
       });
       this.broadcastPresence(room);
+      for (const other of room.clients.values()) {
+        if (other.id !== clientId) this.send(other.socket, { type: "chat", message: joinMsg });
+      }
+      void this.saveRoom(room);
     });
 
     socket.addEventListener("message", (event) => {

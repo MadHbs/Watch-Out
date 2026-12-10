@@ -379,15 +379,108 @@ Deno.test("WebSocket sync rejects unauthorized upgrade and broadcasts play/pause
   const sockC = new MockSocket();
   rooms.attachClient(room, sockC as unknown as WebSocket, { isCreator: false, requestedName: "Citra" });
   sockC.triggerOpen();
-  const initC = sockC.sent.find((m) => m.type === "init") as
-    | { messages: Array<{ text: string }> }
+  const joinEvtB = sockB.sent.findLast((m) => m.type === "chat") as
+    | { message: { kind?: string; text: string } }
     | undefined;
-  assertEquals(initC?.messages.length, 1);
-  assertEquals(initC?.messages[0].text, "Halo semua!");
+  assertEquals(joinEvtB?.message.kind, "system");
+  assertEquals(joinEvtB?.message.text, "Citra bergabung ke room");
+
+  const initC = sockC.sent.find((m) => m.type === "init") as
+    | { messages: Array<{ kind?: string; text: string }> }
+    | undefined;
+  assertEquals(initC?.messages.length, 4);
+  assertEquals(initC?.messages[0].kind, "system");
+  assertEquals(initC?.messages[0].text, "Andi bergabung ke room");
+  assertEquals(initC?.messages[2].text, "Halo semua!");
+  assertEquals(initC?.messages[3].text, "Citra bergabung ke room");
 
   await rooms.closeRoom(room.id);
   assertEquals(sockA.closed, true);
   assertEquals(sockB.closed, true);
+});
+
+Deno.test("GET /api/rooms lists active rooms for logged-in users and removes closed rooms", async () => {
+  const mockFetch: typeof fetch = (input) => {
+    const url = String(input);
+    if (url.includes("googleapis.com/drive/v3/files/")) {
+      return Promise.resolve(
+        Response.json({
+          id: "1aBcDeFgHiJkLmNoPqRsTuVwXyZ",
+          name: "Nobar Akhir Pekan.mp4",
+          mimeType: "video/mp4",
+        }),
+      );
+    }
+    return Promise.resolve(new Response("ok"));
+  };
+  const { sessions, handler } = makeTestApp(mockFetch);
+
+  const unauthRes = await handler(new Request("http://localhost/api/rooms"));
+  assertEquals(unauthRes.status, 401);
+
+  const loginHost = await handler(
+    new Request("http://localhost/auth/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ username: "Jihan", password: "pass-j" }),
+    }),
+  );
+  const hostAppCookie = loginHost.headers.get("set-cookie")!.split(";")[0];
+  const { cookie: googleCookie } = await sessions.createSession({
+    userId: "user-jihan",
+    name: "Jihan",
+    accessToken: "token-j",
+    expiresAt: Date.now() + 3600_000,
+  });
+  const hostCookies = `${hostAppCookie}; ${googleCookie.split(";")[0]}`;
+
+  const createRes = await handler(
+    new Request("http://localhost/api/rooms", {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: hostCookies },
+      body: JSON.stringify({ driveInput: "1aBcDeFgHiJkLmNoPqRsTuVwXyZ" }),
+    }),
+  );
+  assertEquals(createRes.status, 201);
+  const { roomId, roomUrl } = await createRes.json();
+  const roomKey = new URL(`http://localhost${roomUrl}`).searchParams.get("key")!;
+
+  const loginPeer = await handler(
+    new Request("http://localhost/auth/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ username: "Najmi", password: "pass-n" }),
+    }),
+  );
+  const peerCookie = loginPeer.headers.get("set-cookie")!.split(";")[0];
+
+  const listRes = await handler(
+    new Request("http://localhost/api/rooms", { headers: { cookie: peerCookie } }),
+  );
+  assertEquals(listRes.status, 200);
+  const listBody = await listRes.json() as {
+    rooms: Array<{ id: string; fileName: string; creatorName: string; roomUrl: string }>;
+  };
+  assertEquals(listBody.rooms.length, 1);
+  assertEquals(listBody.rooms[0].id, roomId);
+  assertEquals(listBody.rooms[0].fileName, "Nobar Akhir Pekan.mp4");
+  assertEquals(listBody.rooms[0].creatorName, "Jihan");
+  assertEquals(listBody.rooms[0].roomUrl, roomUrl);
+
+  const delRes = await handler(
+    new Request(`http://localhost/api/rooms/${roomId}?key=${encodeURIComponent(roomKey)}`, {
+      method: "DELETE",
+      headers: { cookie: hostCookies },
+    }),
+  );
+  assertEquals(delRes.status, 200);
+
+  const afterDelRes = await handler(
+    new Request("http://localhost/api/rooms", { headers: { cookie: peerCookie } }),
+  );
+  assertEquals(afterDelRes.status, 200);
+  const afterBody = await afterDelRes.json() as { rooms: unknown[] };
+  assertEquals(afterBody.rooms.length, 0);
 });
 
 Deno.test("PWA manifest, service worker, PNG icons, and mobile standalone tags work", async () => {

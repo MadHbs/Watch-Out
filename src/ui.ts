@@ -548,6 +548,20 @@ export function renderHomePage(opts: {
         </section>
 
         <section class="card" style="animation: stageIn 460ms var(--ease) 70ms backwards;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
+            <div>
+              <h2 style="font-size:18px;">Room Sedang Berjalan</h2>
+              <p id="rooms-status" class="muted" style="margin:2px 0 0; font-size:13px;" aria-live="polite">Memuat room aktif...</p>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span id="rooms-count" class="tag mono">0 AKTIF</span>
+              <button id="refresh-rooms-btn" class="btn" type="button" style="min-height:44px;">Segarkan</button>
+            </div>
+          </div>
+          <div id="rooms-list" class="rooms-list"></div>
+        </section>
+
+        <section class="card" style="animation: stageIn 480ms var(--ease) 110ms backwards;">
           <form id="create-form" style="display:grid; gap:12px;">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
               <label class="label" for="drive-input" style="margin:0;">Link atau ID File Google Drive</label>
@@ -627,6 +641,10 @@ export function renderHomePage(opts: {
         const spotDesc = document.getElementById("spotlight-desc");
         const spotMeta = document.getElementById("spotlight-meta");
         const spotBg = document.getElementById("spotlight-bg");
+        const roomsListEl = document.getElementById("rooms-list");
+        const roomsStatusEl = document.getElementById("rooms-status");
+        const roomsCountEl = document.getElementById("rooms-count");
+        const refreshRoomsBtn = document.getElementById("refresh-rooms-btn");
 
         let nextPageToken = null;
         let activeQuery = "";
@@ -807,6 +825,55 @@ export function renderHomePage(opts: {
           openDrivePicker();
         }
 
+        async function loadActiveRooms() {
+          try {
+            const res = await fetch("/api/rooms");
+            if (!res.ok) throw new Error("Gagal memuat daftar room.");
+            const data = await res.json();
+            const rooms = Array.isArray(data.rooms) ? data.rooms : [];
+            roomsCountEl.textContent = rooms.length + " AKTIF";
+            roomsListEl.textContent = "";
+            if (!rooms.length) {
+              roomsStatusEl.textContent = "Belum ada room yang sedang berjalan. Pilih film di atas untuk membuat room baru.";
+              return;
+            }
+            roomsStatusEl.textContent = "Pilih room aktif untuk langsung menonton bersama:";
+            for (const r of rooms) {
+              const row = document.createElement("div");
+              row.className = "room-card";
+              const info = document.createElement("div");
+              info.style.minWidth = "0";
+              const top = document.createElement("div");
+              top.style.cssText = "display:flex; align-items:center; gap:8px; flex-wrap:wrap;";
+              const badge = document.createElement("span");
+              badge.className = r.playing ? "tag tag-crimson mono" : "tag mono";
+              badge.textContent = r.playing ? "LIVE" : "JEDA";
+              const meta = document.createElement("span");
+              meta.className = "muted mono";
+              meta.style.fontSize = "12px";
+              meta.textContent = "Host: " + r.creatorName + " | " + r.viewerCount + " penonton";
+              top.append(badge, meta);
+              const title = document.createElement("div");
+              title.style.cssText = "font-weight:700; font-size:15px; margin-top:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;";
+              title.textContent = r.fileName;
+              info.append(top, title);
+
+              const join = document.createElement("a");
+              join.className = "btn btn-primary";
+              join.href = r.roomUrl;
+              join.textContent = "Gabung Room";
+              row.append(info, join);
+              roomsListEl.appendChild(row);
+            }
+          } catch (err) {
+            roomsStatusEl.textContent = err.message;
+          }
+        }
+
+        refreshRoomsBtn.addEventListener("click", loadActiveRooms);
+        loadActiveRooms();
+        setInterval(loadActiveRooms, 5000);
+
         form.addEventListener("submit", async (e) => {
           e.preventDefault();
           errEl.style.display = "none";
@@ -860,6 +927,18 @@ export function renderHomePage(opts: {
       pointer-events: none;
     }
     .spotlight-body { position: relative; z-index: 1; }
+    .rooms-list { display: grid; gap: 10px; }
+    .room-card {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: var(--surface-low);
+      border: 1px solid var(--border);
+    }
     ${MODAL_CSS}
     .selected-preview {
       display: none;
@@ -1238,6 +1317,20 @@ export function renderRoomPage(opts: {
       background: rgba(255, 255, 255, 0.08);
     }
     .chat-msg.is-live { animation: msgIn 240ms var(--ease) both; }
+    .chat-msg.is-system {
+      background: rgba(110, 231, 183, 0.1);
+      border: 1px solid rgba(110, 231, 183, 0.28);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      color: var(--tertiary);
+    }
+    .fs-chat-drawer .chat-msg.is-system {
+      background: rgba(6, 78, 59, 0.55);
+      color: #BBF7D0;
+    }
     .chat-meta { font-size: 11px; color: var(--muted); display: flex; gap: 8px; align-items: baseline; }
     .chat-sender { font-weight: 700; color: var(--rose); }
     .chat-sender.me { color: var(--tertiary); }
@@ -1729,20 +1822,31 @@ export function renderRoomPage(opts: {
     function appendChatTo(listEl, emptyEl, m, animate) {
       if (emptyEl) emptyEl.style.display = "none";
       const wrap = document.createElement("div");
-      wrap.className = animate ? "chat-msg is-live" : "chat-msg";
-      const meta = document.createElement("div");
-      meta.className = "chat-meta";
-      const sender = document.createElement("span");
-      const isMe = m.senderId === myClientId;
-      sender.className = "chat-sender" + (isMe ? " me" : "");
-      sender.textContent = m.sender + (isMe ? " (Anda)" : "");
-      const time = document.createElement("span");
-      time.className = "mono";
-      time.textContent = new Date(m.sentAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-      const body = document.createElement("div");
-      body.textContent = m.text;
-      meta.append(sender, time);
-      wrap.append(meta, body);
+      if (m.kind === "system") {
+        wrap.className = animate ? "chat-msg is-system is-live" : "chat-msg is-system";
+        const body = document.createElement("span");
+        body.textContent = m.text;
+        const time = document.createElement("span");
+        time.className = "mono";
+        time.style.fontSize = "11px";
+        time.textContent = new Date(m.sentAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        wrap.append(body, time);
+      } else {
+        wrap.className = animate ? "chat-msg is-live" : "chat-msg";
+        const meta = document.createElement("div");
+        meta.className = "chat-meta";
+        const sender = document.createElement("span");
+        const isMe = m.senderId === myClientId;
+        sender.className = "chat-sender" + (isMe ? " me" : "");
+        sender.textContent = m.sender + (isMe ? " (Anda)" : "");
+        const time = document.createElement("span");
+        time.className = "mono";
+        time.textContent = new Date(m.sentAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        const body = document.createElement("div");
+        body.textContent = m.text;
+        meta.append(sender, time);
+        wrap.append(meta, body);
+      }
       listEl.appendChild(wrap);
       listEl.scrollTop = listEl.scrollHeight;
     }
@@ -1750,7 +1854,7 @@ export function renderRoomPage(opts: {
     function appendChat(m, isLive = true) {
       appendChatTo(chatListEl, chatEmptyEl, m, isLive);
       appendChatTo(fsChatListEl, fsChatEmptyEl, m, isLive);
-      if (isLive && playerShell.classList.contains("is-fs") && !fsChatDrawer.classList.contains("is-open") && m.senderId !== myClientId) {
+      if (isLive && m.kind !== "system" && playerShell.classList.contains("is-fs") && !fsChatDrawer.classList.contains("is-open") && m.senderId !== myClientId) {
         fsUnread++;
         updateFsChatLabel();
       }
@@ -1771,7 +1875,8 @@ export function renderRoomPage(opts: {
     if (closeRoomBtn) {
       closeRoomBtn.addEventListener("click", async () => {
         if (!confirm("Tutup room ini untuk semua penonton?")) return;
-        await fetch("/api/rooms/" + encodeURIComponent(CFG.roomId), { method: "DELETE" });
+        const q = CFG.inviteKey ? "?key=" + encodeURIComponent(CFG.inviteKey) : "";
+        await fetch("/api/rooms/" + encodeURIComponent(CFG.roomId) + q, { method: "DELETE" });
         location.href = "/";
       });
     }
