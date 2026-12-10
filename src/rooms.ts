@@ -1,4 +1,12 @@
-import { decryptJson, encryptJson, randomToken, timingSafeEqual, type UserSession } from "./auth.ts";
+import {
+  decryptJson,
+  encryptJson,
+  hmacSign,
+  hmacVerify,
+  randomToken,
+  timingSafeEqual,
+  type UserSession,
+} from "./auth.ts";
 import type { DriveFileMeta } from "./drive.ts";
 
 export interface PlaybackState {
@@ -24,6 +32,12 @@ export interface RoomClient {
   socket: WebSocket;
 }
 
+export interface QueueItem extends DriveFileMeta {
+  queueId: string;
+  addedBy?: string;
+  fileToken?: string;
+}
+
 export interface Room {
   id: string;
   inviteSecret: string;
@@ -31,6 +45,8 @@ export interface Room {
   creatorName: string;
   creatorSession: UserSession;
   file: DriveFileMeta;
+  activeFileToken?: string;
+  queue: QueueItem[];
   playback: PlaybackState;
   messages: ChatMessage[];
   clients: Map<string, RoomClient>;
@@ -51,6 +67,8 @@ interface StoredRoomSnapshot {
   creatorName: string;
   creatorSession: Omit<UserSession, "refreshPromise">;
   file: DriveFileMeta;
+  activeFileToken?: string;
+  queue?: QueueItem[];
   playback: PlaybackState;
   messages: ChatMessage[];
   createdAt: number;
@@ -126,6 +144,8 @@ export class RoomStore {
         expiresAt: room.creatorSession.expiresAt,
       },
       file: room.file,
+      activeFileToken: room.activeFileToken,
+      queue: room.queue,
       playback: room.playback,
       messages: room.messages,
       createdAt: room.createdAt,
@@ -134,9 +154,88 @@ export class RoomStore {
     await this.redisCmd(["SET", `wo:room:${room.id}`, JSON.stringify(snap), "EX", 86400]);
   }
 
+  async signRoomFile(roomId: string, fileId: string): Promise<string | undefined> {
+    if (!this.secret) return undefined;
+    return await hmacSign(`${roomId}:${fileId}`, this.secret);
+  }
+
+  async verifyRoomFileToken(roomId: string, token: string): Promise<string | null> {
+    if (!this.secret) return null;
+    const verified = await hmacVerify(token, this.secret);
+    if (!verified || !verified.startsWith(`${roomId}:`)) return null;
+    return verified.slice(roomId.length + 1) || null;
+  }
+
+  async addToQueue(room: Room, file: DriveFileMeta, addedBy: string): Promise<QueueItem[]> {
+    if (room.queue.length >= 25) {
+      throw new Error("Antrean penuh (maksimal 25 film).");
+    }
+    const item: QueueItem = {
+      ...file,
+      queueId: randomToken(6),
+      addedBy,
+      fileToken: await this.signRoomFile(room.id, file.id),
+    };
+    room.queue.push(item);
+    room.lastActivityAt = Date.now();
+    this.broadcast(room, { type: "queue", queue: room.queue });
+    await this.saveRoom(room);
+    return room.queue;
+  }
+
+  async removeFromQueue(room: Room, queueId: string): Promise<QueueItem[]> {
+    const next = room.queue.filter((item) => item.queueId !== queueId);
+    if (next.length === room.queue.length) return room.queue;
+    room.queue = next;
+    room.lastActivityAt = Date.now();
+    this.broadcast(room, { type: "queue", queue: room.queue });
+    await this.saveRoom(room);
+    return room.queue;
+  }
+
+  async advanceQueue(
+    room: Room,
+    actor: string,
+    expectedCurrentFileId?: string,
+    targetQueueId?: string,
+  ): Promise<DriveFileMeta | null> {
+    if (expectedCurrentFileId && expectedCurrentFileId !== room.file.id) return null;
+    if (!room.queue.length) return null;
+
+    let idx = 0;
+    if (targetQueueId) {
+      idx = room.queue.findIndex((q) => q.queueId === targetQueueId);
+      if (idx < 0) return null;
+    }
+    const [next] = room.queue.splice(idx, 1);
+    const now = Date.now();
+    room.file = { id: next.id, name: next.name, mimeType: next.mimeType, size: next.size };
+    room.activeFileToken = next.fileToken ?? await this.signRoomFile(room.id, next.id);
+    room.playback = {
+      action: "play",
+      playing: true,
+      time: 0,
+      updatedAt: now,
+      actor,
+    };
+    room.lastActivityAt = now;
+
+    this.broadcast(room, {
+      type: "track",
+      file: room.file,
+      fileToken: room.activeFileToken,
+      queue: room.queue,
+      playback: { ...room.playback, currentTime: 0 },
+      actor,
+    });
+    await this.saveRoom(room);
+    return room.file;
+  }
+
   async createRoom(creatorSession: UserSession, file: DriveFileMeta): Promise<Room> {
     const id = randomToken(6);
     const now = Date.now();
+    const activeFileToken = await this.signRoomFile(id, file.id);
     let inviteSecret = randomToken(24);
     if (!this.redis && this.secret) {
       // Stateless AES-GCM token allows any serverless instance to stream video without Redis.
@@ -164,6 +263,8 @@ export class RoomStore {
       creatorName: creatorSession.name,
       creatorSession,
       file,
+      activeFileToken,
+      queue: [],
       playback: {
         playing: false,
         time: 0,
@@ -201,6 +302,8 @@ export class RoomStore {
             creatorName: snap.creatorName,
             creatorSession: { ...snap.creatorSession },
             file: snap.file,
+            activeFileToken: await this.signRoomFile(snap.id, snap.file.id),
+            queue: [],
             playback: {
               playing: false,
               time: 0,
@@ -232,6 +335,7 @@ export class RoomStore {
       }
       const room: Room = {
         ...snap,
+        queue: snap.queue ?? [],
         creatorSession: { ...snap.creatorSession },
         clients: new Map(),
       };
@@ -280,17 +384,37 @@ export class RoomStore {
       } catch {
         return;
       }
-      if (snap.playback.updatedAt > room.playback.updatedAt) {
+      const snapQueue = snap.queue ?? [];
+      if (snap.file.id !== room.file.id) {
+        room.file = snap.file;
+        room.activeFileToken = snap.activeFileToken;
+        room.queue = snapQueue;
         room.playback = snap.playback;
         this.broadcast(room, {
-          type: "sync",
-          action: snap.playback.action ?? (snap.playback.playing ? "play" : "pause"),
-          playing: snap.playback.playing,
-          time: snap.playback.time,
-          updatedAt: snap.playback.updatedAt,
-          actor: snap.playback.actor,
-          senderId: "remote",
+          type: "track",
+          file: room.file,
+          fileToken: room.activeFileToken,
+          queue: room.queue,
+          playback: { ...room.playback, currentTime: computeCurrentTime(room.playback) },
+          actor: room.playback.actor,
         });
+      } else {
+        if (JSON.stringify(snapQueue) !== JSON.stringify(room.queue)) {
+          room.queue = snapQueue;
+          this.broadcast(room, { type: "queue", queue: room.queue });
+        }
+        if (snap.playback.updatedAt > room.playback.updatedAt) {
+          room.playback = snap.playback;
+          this.broadcast(room, {
+            type: "sync",
+            action: snap.playback.action ?? (snap.playback.playing ? "play" : "pause"),
+            playing: snap.playback.playing,
+            time: snap.playback.time,
+            updatedAt: snap.playback.updatedAt,
+            actor: snap.playback.actor,
+            senderId: "remote",
+          });
+        }
       }
       const knownIds = new Set(room.messages.map((m) => m.id));
       for (const msg of snap.messages) {
@@ -332,7 +456,10 @@ export class RoomStore {
         type: "init",
         clientId,
         isCreator: client.isCreator,
+        file: room.file,
+        fileToken: room.activeFileToken,
         fileName: room.file.name,
+        queue: room.queue,
         playback: {
           ...room.playback,
           currentTime: computeCurrentTime(room.playback),
@@ -392,6 +519,15 @@ export class RoomStore {
       } else if (msg.type === "rename") {
         client.name = sanitizeName(msg.name, client.name);
         this.broadcastPresence(room);
+      } else if (msg.type === "next") {
+        void this.advanceQueue(
+          room,
+          client.name,
+          typeof msg.currentFileId === "string" ? msg.currentFileId : undefined,
+          typeof msg.queueId === "string" ? msg.queueId : undefined,
+        );
+      } else if (msg.type === "queue_remove") {
+        if (typeof msg.queueId === "string") void this.removeFromQueue(room, msg.queueId);
       } else if (msg.type === "chat") {
         if (typeof msg.text !== "string") return;
         const text = msg.text.trim().slice(0, 500);

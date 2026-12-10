@@ -107,7 +107,7 @@ export function randomToken(byteLen = 24): string {
   return toBase64Url(crypto.getRandomValues(new Uint8Array(byteLen)));
 }
 
-async function hmacSign(value: string, secret: string): Promise<string> {
+export async function hmacSign(value: string, secret: string): Promise<string> {
   const key = await crypto.subtle.importKey(
     "raw",
     encoder.encode(secret),
@@ -119,7 +119,7 @@ async function hmacSign(value: string, secret: string): Promise<string> {
   return `${value}.${toBase64Url(new Uint8Array(sig))}`;
 }
 
-async function hmacVerify(signed: string, secret: string): Promise<string | null> {
+export async function hmacVerify(signed: string, secret: string): Promise<string | null> {
   const dot = signed.lastIndexOf(".");
   if (dot <= 0) return null;
   const value = signed.slice(0, dot);

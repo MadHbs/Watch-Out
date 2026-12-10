@@ -506,3 +506,109 @@ Deno.test("stateless session cookie and Redis RoomStore hydrate across serverles
   assertEquals(hydratedRoom?.file.name, "Stateless.mp4");
   assertEquals(hydratedRoom?.creatorSession.accessToken, "acc-1");
 });
+
+Deno.test("room queue, Next advance, and signed file token streaming work", async () => {
+  const streamedIds: string[] = [];
+  const mockFetch: typeof fetch = (input) => {
+    const url = String(input);
+    if (url.includes("alt=media")) {
+      const m = url.match(/\/files\/([^?]+)/);
+      if (m) streamedIds.push(m[1]);
+      return Promise.resolve(
+        new Response("video-bytes", {
+          status: 206,
+          headers: { "content-type": "video/mp4", "content-range": "bytes 0-10/100" },
+        }),
+      );
+    }
+    return Promise.resolve(
+      Response.json({
+        id: "2zYxWvUtSrQpOnMlKjIhGfEdCbA",
+        name: "Sequel.mp4",
+        mimeType: "video/mp4",
+        size: "200",
+      }),
+    );
+  };
+
+  const { sessions, rooms, handler } = makeTestApp(mockFetch);
+  const { session } = await sessions.createSession({
+    userId: "host-1",
+    name: "Jihan",
+    accessToken: "tok",
+    expiresAt: Date.now() + 3600_000,
+  });
+  const room = await rooms.createRoom(session, {
+    id: "1aBcDeFgHiJkLmNoPqRsTuVwXyZ",
+    name: "Part 1.mp4",
+    mimeType: "video/mp4",
+  });
+
+  // Wait: makeTestApp RoomStore has no secret; test with explicit secret on RoomStore.
+  const secretRooms = new RoomStore(undefined, mockFetch, "queue-secret-1234567890");
+  const sHandler = createHandler({ sessions, rooms: secretRooms, fetchFn: mockFetch });
+  const sRoom = await secretRooms.createRoom(session, {
+    id: "1aBcDeFgHiJkLmNoPqRsTuVwXyZ",
+    name: "Part 1.mp4",
+    mimeType: "video/mp4",
+  });
+
+  // Unauthorized queue add rejected.
+  const badQueue = await sHandler(
+    new Request(`http://localhost/api/rooms/${sRoom.id}/queue`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ driveInput: "2zYxWvUtSrQpOnMlKjIhGfEdCbA" }),
+    }),
+  );
+  assertEquals(badQueue.status, 403);
+
+  // Valid invite key adds movie to queue.
+  const okQueue = await sHandler(
+    new Request(`http://localhost/api/rooms/${sRoom.id}/queue?key=${encodeURIComponent(sRoom.inviteSecret)}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ driveInput: "2zYxWvUtSrQpOnMlKjIhGfEdCbA", actorName: "Najmi" }),
+    }),
+  );
+  assertEquals(okQueue.status, 201);
+  const qData = await okQueue.json();
+  assertEquals(qData.queue.length, 1);
+  assertEquals(qData.queue[0].name, "Sequel.mp4");
+
+  const sock = new MockSocket();
+  secretRooms.attachClient(sRoom, sock as unknown as WebSocket, { isCreator: false, requestedName: "Najmi" });
+  sock.triggerOpen();
+
+  sock.triggerMessage({ type: "next", currentFileId: "1aBcDeFgHiJkLmNoPqRsTuVwXyZ" });
+  // Give async signRoomFile microtask a tick.
+  await new Promise((r) => setTimeout(r, 10));
+  const trackEvt = sock.sent.findLast((m) => m.type === "track") as
+    | { file: { id: string; name: string }; fileToken: string; queue: unknown[] }
+    | undefined;
+  assertEquals(trackEvt?.file.name, "Sequel.mp4");
+  assertEquals(trackEvt?.queue.length, 0);
+
+  // Duplicate next with stale currentFileId is ignored.
+  sock.triggerMessage({ type: "next", currentFileId: "1aBcDeFgHiJkLmNoPqRsTuVwXyZ" });
+  await new Promise((r) => setTimeout(r, 10));
+  assertEquals(sock.sent.filter((m) => m.type === "track").length, 1);
+
+  // Tampered ft rejected; valid ft streams the queued movie.
+  const badFt = await sHandler(
+    new Request(`http://localhost/api/rooms/${sRoom.id}/video?key=${encodeURIComponent(sRoom.inviteSecret)}&ft=tampered.sig`),
+  );
+  assertEquals(badFt.status, 403);
+
+  const okFt = await sHandler(
+    new Request(
+      `http://localhost/api/rooms/${sRoom.id}/video?key=${encodeURIComponent(sRoom.inviteSecret)}&ft=${encodeURIComponent(trackEvt!.fileToken)}`,
+    ),
+  );
+  assertEquals(okFt.status, 206);
+  assertEquals(streamedIds.at(-1), "2zYxWvUtSrQpOnMlKjIhGfEdCbA");
+  await okFt.body?.cancel();
+  void room;
+  void handler;
+  void rooms;
+});

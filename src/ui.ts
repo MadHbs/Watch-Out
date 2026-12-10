@@ -266,6 +266,157 @@ const BASE_CSS = `
   }
 `;
 
+const MODAL_CSS = `
+  body.modal-lock { overflow: hidden; }
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(5, 5, 9, 0.86);
+    display: flex;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    align-items: center;
+    justify-content: center;
+    padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
+    z-index: 50;
+    transition: opacity 260ms var(--ease), visibility 260ms var(--ease);
+  }
+  .modal-backdrop.is-open { opacity: 1; visibility: visible; pointer-events: auto; }
+  .modal-card {
+    width: 100%;
+    max-width: 880px;
+    height: min(700px, 86dvh);
+    min-height: 360px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 16px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
+    transform: translateY(16px) scale(0.98);
+    opacity: 0;
+    transition: transform 320ms var(--ease), opacity 280ms var(--ease);
+  }
+  .modal-card > :not(.drive-grid) { flex-shrink: 0; }
+  .modal-backdrop.is-open .modal-card { transform: translateY(0) scale(1); opacity: 1; }
+  .drive-grid {
+    flex: 1 1 0%;
+    min-height: 180px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: max-content;
+    align-content: start;
+    gap: 10px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 4px 2px;
+  }
+  @media (min-width: 680px) {
+    .drive-grid { grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)); gap: 12px; }
+  }
+  @keyframes skelSweep {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(100%); }
+  }
+  .drive-skeleton {
+    position: relative;
+    overflow: hidden;
+    min-height: 132px;
+    aspect-ratio: 16 / 11;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--surface-low);
+  }
+  .drive-skeleton::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.06) 50%, transparent 100%);
+    animation: skelSweep 1.2s var(--ease) infinite;
+  }
+  .drive-item {
+    width: 100%;
+    text-align: left;
+    padding: 0;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--surface-low);
+    color: var(--text);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    animation: stageIn 320ms var(--ease) both;
+    transition: transform 240ms var(--ease), border-color 240ms var(--ease);
+  }
+  .drive-item:hover { border-color: var(--primary); transform: translateY(-2px); }
+  .drive-item:active { transform: scale(0.98); }
+  .drive-thumb {
+    position: relative;
+    width: 100%;
+    min-height: 100px;
+    flex-shrink: 0;
+    aspect-ratio: 16 / 9;
+    background: var(--surface-high);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted);
+    font-size: 12px;
+    overflow: hidden;
+  }
+  .drive-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    transition: transform 320ms var(--ease);
+  }
+  .drive-item:hover .drive-thumb img { transform: scale(1.04); }
+  .drive-dur {
+    position: absolute;
+    right: 6px;
+    bottom: 6px;
+    background: rgba(9, 9, 13, 0.88);
+    color: #FFFFFF;
+    padding: 2px 6px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .drive-info { padding: 10px; min-width: 0; }
+  .drive-title {
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+`;
+
+const DRIVE_MODAL_HTML = `
+  <div id="drive-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="drive-modal-title">
+    <div class="modal-card">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
+        <div>
+          <h2 id="drive-modal-title" style="font-size:19px;">Katalog Film Drive</h2>
+          <div id="drive-status" class="muted" style="font-size:13px;" aria-live="polite"></div>
+        </div>
+        <button id="close-modal-btn" class="btn" type="button">Tutup</button>
+      </div>
+      <form id="drive-search-form" style="display:flex; gap:8px; flex-wrap:wrap;">
+        <label class="sr-only" for="drive-search-input">Cari judul film</label>
+        <input id="drive-search-input" class="input" type="search" enterkeyhint="search" placeholder="Cari judul film di Drive..." style="flex:1 1 200px;" />
+        <button class="btn btn-primary" type="submit">Cari</button>
+      </form>
+      <div id="drive-grid" class="drive-grid"></div>
+      <button id="drive-more-btn" class="btn" type="button" style="display:none; align-self:center;">Muat Lebih Banyak</button>
+    </div>
+  </div>
+`;
+
 function headerShell(rightHtml = ""): string {
   return `
   <header class="app-header">
@@ -444,24 +595,7 @@ export function renderHomePage(opts: {
         </button>
       </nav>
 
-      <div id="drive-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="drive-modal-title">
-        <div class="modal-card">
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
-            <div>
-              <h2 id="drive-modal-title" style="font-size:19px;">Katalog Film Drive</h2>
-              <div id="drive-status" class="muted" style="font-size:13px;" aria-live="polite"></div>
-            </div>
-            <button id="close-modal-btn" class="btn" type="button">Tutup</button>
-          </div>
-          <form id="drive-search-form" style="display:flex; gap:8px; flex-wrap:wrap;">
-            <label class="sr-only" for="drive-search-input">Cari judul film</label>
-            <input id="drive-search-input" class="input" type="search" enterkeyhint="search" placeholder="Cari judul film di Drive..." style="flex:1 1 200px;" />
-            <button class="btn btn-primary" type="submit">Cari</button>
-          </form>
-          <div id="drive-grid" class="drive-grid"></div>
-          <button id="drive-more-btn" class="btn" type="button" style="display:none; align-self:center;">Muat Lebih Banyak</button>
-        </div>
-      </div>
+      ${DRIVE_MODAL_HTML}
 
       <script>
         const HAS_GOOGLE = ${Boolean(opts.googleUser)};
@@ -722,133 +856,7 @@ export function renderHomePage(opts: {
       pointer-events: none;
     }
     .spotlight-body { position: relative; z-index: 1; }
-    body.modal-lock { overflow: hidden; }
-    .modal-backdrop {
-      position: fixed;
-      inset: 0;
-      background: rgba(5, 5, 9, 0.86);
-      display: flex;
-      opacity: 0;
-      visibility: hidden;
-      pointer-events: none;
-      align-items: center;
-      justify-content: center;
-      padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
-      z-index: 50;
-      transition: opacity 260ms var(--ease), visibility 260ms var(--ease);
-    }
-    .modal-backdrop.is-open { opacity: 1; visibility: visible; pointer-events: auto; }
-    .modal-card {
-      width: 100%;
-      max-width: 880px;
-      height: min(700px, 86dvh);
-      min-height: 360px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 18px;
-      padding: 16px;
-      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
-      transform: translateY(16px) scale(0.98);
-      opacity: 0;
-      transition: transform 320ms var(--ease), opacity 280ms var(--ease);
-    }
-    .modal-card > :not(.drive-grid) { flex-shrink: 0; }
-    .modal-backdrop.is-open .modal-card { transform: translateY(0) scale(1); opacity: 1; }
-    .drive-grid {
-      flex: 1 1 0%;
-      min-height: 180px;
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      grid-auto-rows: max-content;
-      align-content: start;
-      gap: 10px;
-      overflow-y: auto;
-      -webkit-overflow-scrolling: touch;
-      padding: 4px 2px;
-    }
-    @media (min-width: 680px) {
-      .drive-grid { grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)); gap: 12px; }
-    }
-    @keyframes skelSweep {
-      from { transform: translateX(-100%); }
-      to { transform: translateX(100%); }
-    }
-    .drive-skeleton {
-      position: relative;
-      overflow: hidden;
-      min-height: 132px;
-      aspect-ratio: 16 / 11;
-      border-radius: 12px;
-      border: 1px solid var(--border);
-      background: var(--surface-low);
-    }
-    .drive-skeleton::after {
-      content: "";
-      position: absolute;
-      inset: 0;
-      background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.06) 50%, transparent 100%);
-      animation: skelSweep 1.2s var(--ease) infinite;
-    }
-    .drive-item {
-      width: 100%;
-      text-align: left;
-      padding: 0;
-      border-radius: 12px;
-      border: 1px solid var(--border);
-      background: var(--surface-low);
-      color: var(--text);
-      overflow: hidden;
-      display: flex;
-      flex-direction: column;
-      animation: stageIn 320ms var(--ease) both;
-      transition: transform 240ms var(--ease), border-color 240ms var(--ease);
-    }
-    .drive-item:hover { border-color: var(--primary); transform: translateY(-2px); }
-    .drive-item:active { transform: scale(0.98); }
-    .drive-thumb {
-      position: relative;
-      width: 100%;
-      min-height: 100px;
-      flex-shrink: 0;
-      aspect-ratio: 16 / 9;
-      background: var(--surface-high);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: var(--muted);
-      font-size: 12px;
-      overflow: hidden;
-    }
-    .drive-thumb img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      display: block;
-      transition: transform 320ms var(--ease);
-    }
-    .drive-item:hover .drive-thumb img { transform: scale(1.04); }
-    .drive-dur {
-      position: absolute;
-      right: 6px;
-      bottom: 6px;
-      background: rgba(9, 9, 13, 0.88);
-      color: #FFFFFF;
-      padding: 2px 6px;
-      border-radius: 6px;
-      font-size: 11px;
-      font-weight: 600;
-    }
-    .drive-info { padding: 10px; min-width: 0; }
-    .drive-title {
-      font-size: 13px;
-      font-weight: 600;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
+    ${MODAL_CSS}
     .selected-preview {
       display: none;
       align-items: center;
@@ -961,16 +969,20 @@ export function renderErrorPage(title: string, message: string, status = 403): R
 
 export function renderRoomPage(opts: {
   roomId: string;
+  fileId: string;
   fileName: string;
   inviteKey: string | null;
   inviteUrl: string | null;
   isCreator: boolean;
+  hasGoogle?: boolean;
 }): string {
   const cfg = safeJson({
     roomId: opts.roomId,
+    fileId: opts.fileId,
     inviteKey: opts.inviteKey,
     inviteUrl: opts.inviteUrl,
     isCreator: opts.isCreator,
+    hasGoogle: Boolean(opts.hasGoogle),
   });
 
   const videoSrc = `/api/rooms/${encodeURIComponent(opts.roomId)}/video` +
@@ -1222,6 +1234,18 @@ export function renderRoomPage(opts: {
     .chat-meta { font-size: 11px; color: var(--muted); display: flex; gap: 8px; align-items: baseline; }
     .chat-sender { font-weight: 700; color: var(--rose); }
     .chat-sender.me { color: var(--tertiary); }
+    .queue-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: var(--surface-low);
+      border: 1px solid var(--border);
+    }
+    .queue-btn { min-height: 44px; min-width: 44px; padding: 8px 14px; font-size: 12px; }
+    ${MODAL_CSS}
   `;
 
   return `<!doctype html>
@@ -1239,7 +1263,7 @@ export function renderRoomPage(opts: {
           <span class="tag tag-crimson mono">ROOM PRIVAT</span>
           <span id="viewer-pill" class="tag tag-mint mono">0 PENONTON</span>
         </div>
-        <h1 style="margin-top:8px; font-size: clamp(20px, 3vw, 28px); overflow-wrap:anywhere;">${escHtml(opts.fileName)}</h1>
+        <h1 id="room-title" style="margin-top:8px; font-size: clamp(20px, 3vw, 28px); overflow-wrap:anywhere;">${escHtml(opts.fileName)}</h1>
       </div>
     </div>
 
@@ -1296,7 +1320,15 @@ export function renderRoomPage(opts: {
               <h2 id="sync-heading" class="mono" style="font-size:12px; color:var(--muted); font-weight:600;">STATUS SINKRONISASI</h2>
               <div id="sync-status" style="font-weight:600; margin-top:4px;" aria-live="polite">Menghubungkan ke room...</div>
             </div>
-            <button id="resync-btn" class="btn" type="button">Sinkronkan Ulang</button>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button id="next-btn" class="btn btn-primary" type="button" disabled aria-label="Putar film berikutnya di queue">
+                <span>Next</span>
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                  <path d="M3 2.5v11l7-5.5-7-5.5zM11 2.5h2v11h-2z" />
+                </svg>
+              </button>
+              <button id="resync-btn" class="btn" type="button">Sinkronkan Ulang</button>
+            </div>
           </div>
           <p class="muted" style="margin:12px 0 0;">
             Saat salah satu penonton menekan pause, play, atau menggeser durasi, pemutar semua penonton lain ikut tersinkron.
@@ -1304,9 +1336,10 @@ export function renderRoomPage(opts: {
         </section>
       </div>
 
-      <aside class="room-rail" aria-label="Chat dan daftar penonton">
+      <aside class="room-rail" aria-label="Chat, queue, dan daftar penonton">
         <div class="rail-tabs" role="tablist">
           <button id="tab-chat" class="rail-tab" type="button" role="tab" aria-selected="true" aria-controls="panel-chat">Chat Room</button>
+          <button id="tab-queue" class="rail-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-queue">Queue (<span id="queue-tab-count">0</span>)</button>
           <button id="tab-viewers" class="rail-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-viewers">Penonton (<span id="viewer-tab-count">0</span>)</button>
         </div>
 
@@ -1320,6 +1353,24 @@ export function renderRoomPage(opts: {
             <input id="chat-input" class="input" type="text" enterkeyhint="send" maxlength="500" placeholder="Tulis pesan..." autocomplete="off" style="flex:1 1 auto;" />
             <button class="btn btn-primary" type="submit">Kirim</button>
           </form>
+        </section>
+
+        <section id="panel-queue" class="card rail-panel" role="tabpanel" aria-labelledby="queue-heading" hidden>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <h2 id="queue-heading" style="font-size:16px;">Queue Film</h2>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span id="queue-count" class="tag mono">0 antrean</span>
+              ${opts.hasGoogle ? `<button id="queue-pick-btn" class="btn btn-primary queue-btn" type="button" style="min-height:44px;">+ Pilih Drive</button>` : ""}
+            </div>
+          </div>
+          <form id="queue-form" style="display:flex; gap:8px; margin-top:12px;">
+            <label class="sr-only" for="queue-input">Link atau ID film Google Drive</label>
+            <input id="queue-input" class="input" type="text" enterkeyhint="done" placeholder="Tempel link / ID film Drive..." style="flex:1 1 auto;" />
+            <button id="queue-add-btn" class="btn" type="submit">Tambah</button>
+          </form>
+          <div id="queue-err" class="error-box" role="alert" style="display:none; margin-top:10px;"></div>
+          <div id="queue-empty" class="muted" style="margin-top:12px;">Belum ada film di antrean.</div>
+          <ul id="queue-list" class="viewer-list"></ul>
         </section>
 
         <section id="panel-viewers" class="card rail-panel" role="tabpanel" aria-labelledby="viewers-heading" hidden>
@@ -1337,6 +1388,7 @@ export function renderRoomPage(opts: {
       </aside>
     </div>
   </main>
+  ${DRIVE_MODAL_HTML}
 
   <script>
     ${SW_REGISTER_SCRIPT}
@@ -1358,10 +1410,30 @@ export function renderRoomPage(opts: {
     const viewerPillEl = document.getElementById("viewer-pill");
     const viewerTabCountEl = document.getElementById("viewer-tab-count");
     const viewerListEl = document.getElementById("viewer-list");
+    const roomTitleEl = document.getElementById("room-title");
     const tabChat = document.getElementById("tab-chat");
+    const tabQueue = document.getElementById("tab-queue");
     const tabViewers = document.getElementById("tab-viewers");
     const panelChat = document.getElementById("panel-chat");
+    const panelQueue = document.getElementById("panel-queue");
     const panelViewers = document.getElementById("panel-viewers");
+    const nextBtn = document.getElementById("next-btn");
+    const queueCountEl = document.getElementById("queue-count");
+    const queueTabCountEl = document.getElementById("queue-tab-count");
+    const queueListEl = document.getElementById("queue-list");
+    const queueEmptyEl = document.getElementById("queue-empty");
+    const queueForm = document.getElementById("queue-form");
+    const queueInput = document.getElementById("queue-input");
+    const queueAddBtn = document.getElementById("queue-add-btn");
+    const queueErrEl = document.getElementById("queue-err");
+    const queuePickBtn = document.getElementById("queue-pick-btn");
+    const driveModal = document.getElementById("drive-modal");
+    const closeModalBtn = document.getElementById("close-modal-btn");
+    const driveSearchForm = document.getElementById("drive-search-form");
+    const driveSearchInput = document.getElementById("drive-search-input");
+    const driveStatus = document.getElementById("drive-status");
+    const driveGrid = document.getElementById("drive-grid");
+    const driveMoreBtn = document.getElementById("drive-more-btn");
     const gateEl = document.getElementById("autoplay-gate");
     const unlockBtn = document.getElementById("unlock-btn");
     const copyBtn = document.getElementById("copy-btn");
@@ -1385,15 +1457,21 @@ export function renderRoomPage(opts: {
     let pendingState = null;
     let fsFallback = false;
     let fsUnread = 0;
+    let activeFileId = CFG.fileId;
+    let roomQueue = [];
+    let driveNextPage = null;
+    let driveQuery = "";
 
     function selectRailTab(which) {
-      const showChat = which === "chat";
-      tabChat.setAttribute("aria-selected", String(showChat));
-      tabViewers.setAttribute("aria-selected", String(!showChat));
-      panelChat.hidden = !showChat;
-      panelViewers.hidden = showChat;
+      tabChat.setAttribute("aria-selected", String(which === "chat"));
+      tabQueue.setAttribute("aria-selected", String(which === "queue"));
+      tabViewers.setAttribute("aria-selected", String(which === "viewers"));
+      panelChat.hidden = which !== "chat";
+      panelQueue.hidden = which !== "queue";
+      panelViewers.hidden = which !== "viewers";
     }
     tabChat.addEventListener("click", () => selectRailTab("chat"));
+    tabQueue.addEventListener("click", () => selectRailTab("queue"));
     tabViewers.addEventListener("click", () => selectRailTab("viewers"));
 
     function fmtTime(sec) {
@@ -1463,6 +1541,16 @@ export function renderRoomPage(opts: {
       sendSync("pause");
     });
     video.addEventListener("seeked", () => sendSync("seek"));
+    video.addEventListener("ended", () => {
+      if (roomQueue.length && ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "next", currentFileId: activeFileId }));
+      }
+    });
+
+    nextBtn.addEventListener("click", () => {
+      if (!roomQueue.length || !ws || ws.readyState !== WebSocket.OPEN) return;
+      ws.send(JSON.stringify({ type: "next", currentFileId: activeFileId }));
+    });
 
     unlockBtn.addEventListener("click", async () => {
       gateEl.style.display = "none";
@@ -1572,6 +1660,11 @@ export function renderRoomPage(opts: {
     window.addEventListener("orientationchange", syncFsUi);
     document.addEventListener("keydown", (e) => {
       if (e.key !== "Escape") return;
+      if (driveModal && driveModal.classList.contains("is-open")) {
+        e.preventDefault();
+        closeDriveModal();
+        return;
+      }
       if (fsChatDrawer.classList.contains("is-open")) {
         e.preventDefault();
         setFsChatOpen(false);
@@ -1595,11 +1688,13 @@ export function renderRoomPage(opts: {
       formEl.addEventListener("submit", (e) => {
         e.preventDefault();
         sendChatFrom(field);
+        field.blur();
       });
       field.addEventListener("keydown", (e) => {
         if ((e.key === "Enter" || e.keyCode === 13) && !e.shiftKey && !e.isComposing) {
           e.preventDefault();
           sendChatFrom(field);
+          field.blur();
         }
       });
     }
@@ -1685,6 +1780,213 @@ export function renderRoomPage(opts: {
       }
     }
 
+    function streamUrlFor(fileToken) {
+      const params = new URLSearchParams();
+      if (CFG.inviteKey) params.set("key", CFG.inviteKey);
+      if (fileToken) params.set("ft", fileToken);
+      const q = params.toString();
+      return "/api/rooms/" + encodeURIComponent(CFG.roomId) + "/video" + (q ? "?" + q : "");
+    }
+
+    function renderQueue(queue) {
+      roomQueue = Array.isArray(queue) ? queue : [];
+      queueCountEl.textContent = roomQueue.length + " antrean";
+      queueTabCountEl.textContent = String(roomQueue.length);
+      nextBtn.disabled = roomQueue.length === 0;
+      queueEmptyEl.style.display = roomQueue.length ? "none" : "block";
+      queueListEl.textContent = "";
+      roomQueue.forEach((item, idx) => {
+        const li = document.createElement("li");
+        li.className = "queue-item";
+        const info = document.createElement("div");
+        info.style.cssText = "min-width:0; flex:1;";
+        const title = document.createElement("div");
+        title.style.cssText = "font-size:13px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;";
+        title.textContent = (idx + 1) + ". " + item.name;
+        const meta = document.createElement("div");
+        meta.className = "muted mono";
+        meta.style.fontSize = "11px";
+        meta.textContent = item.addedBy ? "Ditambahkan " + item.addedBy : "Antrean";
+        info.append(title, meta);
+
+        const actions = document.createElement("div");
+        actions.style.cssText = "display:flex; gap:6px; flex-shrink:0;";
+        const playNow = document.createElement("button");
+        playNow.type = "button";
+        playNow.className = "btn btn-primary queue-btn";
+        playNow.textContent = "Putar";
+        playNow.addEventListener("click", () => {
+          if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: "next", queueId: item.queueId }));
+          }
+        });
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "btn queue-btn";
+        delBtn.textContent = "Hapus";
+        delBtn.addEventListener("click", () => {
+          if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: "queue_remove", queueId: item.queueId }));
+          }
+        });
+        actions.append(playNow, delBtn);
+        li.append(info, actions);
+        queueListEl.appendChild(li);
+      });
+    }
+
+    async function addMovieToQueue(driveInputVal) {
+      queueErrEl.style.display = "none";
+      queueAddBtn.disabled = true;
+      queueAddBtn.textContent = "Menambah...";
+      try {
+        const q = CFG.inviteKey ? "?key=" + encodeURIComponent(CFG.inviteKey) : "";
+        const res = await fetch("/api/rooms/" + encodeURIComponent(CFG.roomId) + "/queue" + q, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            driveInput: driveInputVal,
+            actorName: nameInput.value.trim(),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Gagal menambah ke queue.");
+        queueInput.value = "";
+        renderQueue(data.queue);
+      } catch (err) {
+        queueErrEl.textContent = err.message;
+        queueErrEl.style.display = "block";
+      } finally {
+        queueAddBtn.disabled = false;
+        queueAddBtn.textContent = "Tambah";
+      }
+    }
+
+    queueForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const val = queueInput.value.trim();
+      if (!val) return;
+      queueInput.blur();
+      addMovieToQueue(val);
+    });
+
+    function closeDriveModal() {
+      driveModal.classList.remove("is-open");
+      document.body.classList.remove("modal-lock");
+      if (queuePickBtn) queuePickBtn.focus();
+    }
+
+    function fmtDriveBytes(bytesStr) {
+      const b = Number(bytesStr);
+      if (!Number.isFinite(b) || b <= 0) return "";
+      if (b >= 1e9) return (b / 1e9).toFixed(2) + " GB";
+      return Math.round(b / 1e6) + " MB";
+    }
+
+    function fmtDriveDur(msStr) {
+      const s = Math.floor(Number(msStr) / 1000);
+      if (!Number.isFinite(s) || s <= 0) return "";
+      const h = Math.floor(s / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      const r = s % 60;
+      return (h > 0 ? h + ":" : "") + String(m).padStart(2, "0") + ":" + String(r).padStart(2, "0");
+    }
+
+    function renderDriveCard(v, idx) {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "drive-item";
+      card.style.animationDelay = Math.min(idx, 8) * 35 + "ms";
+      const thumb = document.createElement("div");
+      thumb.className = "drive-thumb";
+      if (v.thumbnailLink) {
+        const img = document.createElement("img");
+        img.src = v.thumbnailLink;
+        img.width = 320;
+        img.height = 180;
+        img.alt = v.name;
+        img.referrerPolicy = "no-referrer";
+        img.loading = "lazy";
+        img.onerror = () => { img.remove(); thumb.textContent = "Preview tidak tersedia"; };
+        thumb.appendChild(img);
+      } else {
+        thumb.textContent = "Preview tidak tersedia";
+      }
+      const dur = fmtDriveDur(v.videoMediaMetadata?.durationMillis);
+      if (dur) {
+        const badge = document.createElement("span");
+        badge.className = "drive-dur mono";
+        badge.textContent = dur;
+        thumb.appendChild(badge);
+      }
+      const info = document.createElement("div");
+      info.className = "drive-info";
+      const title = document.createElement("div");
+      title.className = "drive-title";
+      title.textContent = v.name;
+      const meta = document.createElement("div");
+      meta.className = "muted mono";
+      meta.style.fontSize = "11px";
+      meta.textContent = fmtDriveBytes(v.size) || "VIDEO";
+      info.append(title, meta);
+      card.append(thumb, info);
+      card.addEventListener("click", () => {
+        closeDriveModal();
+        addMovieToQueue(v.id);
+      });
+      driveGrid.appendChild(card);
+    }
+
+    async function loadRoomDriveVideos(append = false) {
+      if (!append) {
+        driveNextPage = null;
+        driveGrid.textContent = "";
+        for (let i = 0; i < 6; i++) {
+          const skel = document.createElement("div");
+          skel.className = "drive-skeleton";
+          driveGrid.appendChild(skel);
+        }
+      }
+      driveStatus.textContent = "Memuat video dari Google Drive...";
+      driveMoreBtn.style.display = "none";
+      try {
+        const params = new URLSearchParams();
+        if (driveQuery) params.set("q", driveQuery);
+        if (append && driveNextPage) params.set("pageToken", driveNextPage);
+        const res = await fetch("/api/drive/videos?" + params.toString());
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Gagal memuat Drive.");
+        if (!append) driveGrid.textContent = "";
+        data.files.forEach((v, idx) => renderDriveCard(v, idx));
+        driveNextPage = data.nextPageToken || null;
+        driveMoreBtn.style.display = driveNextPage ? "inline-flex" : "none";
+        driveStatus.textContent = driveGrid.children.length
+          ? "Ketuk film untuk masuk ke queue:"
+          : "Tidak ada video di Google Drive Anda.";
+      } catch (err) {
+        if (!append) driveGrid.textContent = "";
+        driveStatus.textContent = "Gagal memuat daftar film: " + err.message;
+      }
+    }
+
+    if (queuePickBtn) {
+      queuePickBtn.addEventListener("click", () => {
+        document.body.classList.add("modal-lock");
+        driveModal.classList.add("is-open");
+        closeModalBtn.focus();
+        if (!driveGrid.children.length) loadRoomDriveVideos(false);
+      });
+    }
+    closeModalBtn.addEventListener("click", closeDriveModal);
+    driveModal.addEventListener("click", (e) => { if (e.target === driveModal) closeDriveModal(); });
+    driveSearchForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      driveQuery = driveSearchInput.value.trim();
+      driveSearchInput.blur();
+      loadRoomDriveVideos(false);
+    });
+    driveMoreBtn.addEventListener("click", () => loadRoomDriveVideos(true));
+
     function connect() {
       if (roomClosed) return;
       const proto = location.protocol === "https:" ? "wss:" : "ws:";
@@ -1698,7 +2000,17 @@ export function renderRoomPage(opts: {
         const msg = JSON.parse(event.data);
         if (msg.type === "init") {
           myClientId = msg.clientId;
+          if (msg.file) {
+            activeFileId = msg.file.id;
+            roomTitleEl.textContent = msg.file.name;
+            document.title = msg.file.name + " | Watch-Out";
+            const nextSrc = streamUrlFor(msg.fileToken);
+            if (!video.getAttribute("src") || (msg.fileToken && !video.getAttribute("src").includes("ft="))) {
+              video.src = nextSrc;
+            }
+          }
           renderViewers(msg.viewers);
+          renderQueue(msg.queue || []);
           chatListEl.querySelectorAll(".chat-msg").forEach((el) => el.remove());
           fsChatListEl.querySelectorAll(".chat-msg").forEach((el) => el.remove());
           if (chatEmptyEl) chatEmptyEl.style.display = msg.messages.length ? "none" : "block";
@@ -1714,6 +2026,22 @@ export function renderRoomPage(opts: {
           );
         } else if (msg.type === "presence") {
           renderViewers(msg.viewers);
+        } else if (msg.type === "queue") {
+          renderQueue(msg.queue);
+        } else if (msg.type === "track") {
+          activeFileId = msg.file.id;
+          roomTitleEl.textContent = msg.file.name;
+          document.title = msg.file.name + " | Watch-Out";
+          renderQueue(msg.queue);
+          markRemoteApplying();
+          video.src = streamUrlFor(msg.fileToken);
+          video.load();
+          applyPlayback(
+            msg.playback.playing,
+            msg.playback.currentTime || 0,
+            msg.actor,
+            "Memutar dari antrean: " + msg.file.name + " (" + msg.actor + ")",
+          );
         } else if (msg.type === "chat") {
           appendChat(msg.message);
         } else if (msg.type === "sync") {

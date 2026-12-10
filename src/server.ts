@@ -220,19 +220,22 @@ export function createHandler(deps: AppDeps): (req: Request) => Promise<Response
         ? `${proto}://${host}/r/${room.id}?key=${encodeURIComponent(room.inviteSecret)}`
         : null;
 
+      const appUser = await deps.sessions.getAppUser(req);
       return new Response(
         renderRoomPage({
           roomId: room.id,
+          fileId: room.file.id,
           fileName: room.file.name,
           inviteKey,
           inviteUrl,
           isCreator: access.isCreator,
+          hasGoogle: Boolean(appUser && session),
         }),
         { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store" } },
       );
     }
 
-    const apiRoomMatch = pathname.match(/^\/api\/rooms\/([a-zA-Z0-9_-]+)(?:\/(video))?$/);
+    const apiRoomMatch = pathname.match(/^\/api\/rooms\/([a-zA-Z0-9_-]+)(?:\/(video|queue))?$/);
     if (apiRoomMatch) {
       const [, roomId, sub] = apiRoomMatch;
       const key = url.searchParams.get("key");
@@ -248,14 +251,64 @@ export function createHandler(deps: AppDeps): (req: Request) => Promise<Response
         return Response.json({ ok: true });
       }
 
+      if (req.method === "POST" && sub === "queue") {
+        const access = authorizeRoomAccess(room, key, session);
+        if (!access.allowed) {
+          return Response.json({ error: "Akses ditolak: room privat." }, { status: 403 });
+        }
+        let body: { driveInput?: string; actorName?: string };
+        try {
+          body = await req.json();
+        } catch {
+          return Response.json({ error: "Payload JSON tidak valid." }, { status: 400 });
+        }
+        const fileId = parseDriveFileId(body.driveInput ?? "");
+        if (!fileId) {
+          return Response.json({ error: "Link atau ID file Google Drive tidak valid." }, { status: 400 });
+        }
+        let token = await deps.sessions.getValidAccessToken(room.creatorSession, false, fetchFn);
+        if (!token) {
+          return Response.json({ error: "Sesi Google pembuat room kedaluwarsa." }, { status: 401 });
+        }
+        try {
+          let meta;
+          try {
+            meta = await fetchDriveFileMeta(fileId, token, fetchFn);
+          } catch (err) {
+            if (err instanceof DriveApiError && err.status === 401) {
+              token = await deps.sessions.getValidAccessToken(room.creatorSession, true, fetchFn);
+              if (!token) throw err;
+              meta = await fetchDriveFileMeta(fileId, token, fetchFn);
+            } else {
+              throw err;
+            }
+          }
+          const addedBy = typeof body.actorName === "string" && body.actorName.trim()
+            ? body.actorName.trim().slice(0, 24)
+            : (access.isCreator ? room.creatorName : "Penonton");
+          const queue = await deps.rooms.addToQueue(room, meta, addedBy);
+          return Response.json({ queue }, { status: 201 });
+        } catch (err) {
+          const message = err instanceof Error ? err.message : "Gagal menambahkan film ke antrean.";
+          return Response.json({ error: message }, { status: 400 });
+        }
+      }
+
       if (req.method === "GET" && sub === "video") {
         const access = authorizeRoomAccess(room, key, session);
         if (!access.allowed) {
           return new Response("Akses ditolak: room privat.", { status: 403 });
         }
+        const ft = url.searchParams.get("ft");
+        let targetFileId = room.file.id;
+        if (ft) {
+          const verified = await deps.rooms.verifyRoomFileToken(room.id, ft);
+          if (!verified) return new Response("Token film tidak valid.", { status: 403 });
+          targetFileId = verified;
+        }
         return await proxyDriveVideo(
           req,
-          room.file.id,
+          targetFileId,
           (force) => deps.sessions.getValidAccessToken(room.creatorSession, force, fetchFn),
           fetchFn,
         );
