@@ -1,0 +1,171 @@
+const FILE_ID_RE = /^[a-zA-Z0-9_-]{10,120}$/;
+const VIDEO_EXT_RE = /\.(mp4|webm|mkv|mov|m4v|avi)$/i;
+
+export interface DriveFileMeta {
+  id: string;
+  name: string;
+  mimeType: string;
+  size?: string;
+}
+
+export interface DriveVideoItem extends DriveFileMeta {
+  thumbnailLink?: string;
+  videoMediaMetadata?: { durationMillis?: string };
+}
+
+export class DriveApiError extends Error {
+  constructor(message: string, public status: number) {
+    super(message);
+  }
+}
+
+async function throwDriveApiError(res: Response): Promise<never> {
+  if (res.status === 401) {
+    throw new DriveApiError("Sesi Google kedaluwarsa. Silakan login ulang.", 401);
+  }
+  const errBody = await res.json().catch(() => null) as {
+    error?: { message?: string; errors?: Array<{ reason?: string }> };
+  } | null;
+  const reason = errBody?.error?.errors?.[0]?.reason;
+  const detail = errBody?.error?.message;
+  if (reason === "accessNotConfigured") {
+    throw new DriveApiError(
+      "Google Drive API belum diaktifkan di Google Cloud Console (APIs & Services > Library > Google Drive API).",
+      403,
+    );
+  }
+  if (reason === "insufficientPermissions") {
+    throw new DriveApiError(
+      "Izin Google Drive belum dicentang saat login. Klik Keluar, lalu login ulang dan centang akses Google Drive.",
+      403,
+    );
+  }
+  if (res.status === 403 || res.status === 404) {
+    throw new DriveApiError(
+      `File tidak ditemukan atau akun Google Anda tidak memiliki akses.${detail ? ` (${detail})` : ""}`,
+      res.status,
+    );
+  }
+  throw new DriveApiError(`Gagal mengakses Google Drive (HTTP ${res.status}).`, res.status);
+}
+
+/** Extracts a Google Drive file ID from common share/view URLs or a raw ID. */
+export function parseDriveFileId(input: string): string | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+  if (FILE_ID_RE.test(trimmed)) return trimmed;
+
+  const pathMatch = trimmed.match(/\/(?:file\/)?d\/([a-zA-Z0-9_-]{10,120})/);
+  if (pathMatch) return pathMatch[1];
+
+  try {
+    const url = new URL(trimmed);
+    const idParam = url.searchParams.get("id");
+    if (idParam && FILE_ID_RE.test(idParam)) return idParam;
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+/** Verifies access to a Google Drive file and returns its metadata. */
+export async function fetchDriveFileMeta(
+  fileId: string,
+  accessToken: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<DriveFileMeta> {
+  const url =
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}` +
+    `?fields=id,name,mimeType,size&supportsAllDrives=true`;
+  const res = await fetchFn(url, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+
+  if (!res.ok) await throwDriveApiError(res);
+
+  const meta = (await res.json()) as DriveFileMeta;
+  const isVideo = meta.mimeType?.startsWith("video/") || VIDEO_EXT_RE.test(meta.name ?? "");
+  if (!isVideo) {
+    throw new Error(`File "${meta.name}" bukan file video (${meta.mimeType}).`);
+  }
+  return meta;
+}
+
+/** Lists video files from the user's Google Drive with thumbnails and metadata. */
+export async function listDriveVideos(
+  accessToken: string,
+  opts: { q?: string; pageToken?: string } = {},
+  fetchFn: typeof fetch = fetch,
+): Promise<{ files: DriveVideoItem[]; nextPageToken?: string }> {
+  const search = opts.q?.trim().replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+  const query = search
+    ? `mimeType contains 'video/' and trashed = false and name contains '${search}'`
+    : "mimeType contains 'video/' and trashed = false";
+
+  const params = new URLSearchParams({
+    q: query,
+    pageSize: "24",
+    orderBy: "modifiedTime desc",
+    supportsAllDrives: "true",
+    includeItemsFromAllDrives: "true",
+    fields: "nextPageToken,files(id,name,mimeType,size,thumbnailLink,videoMediaMetadata(durationMillis))",
+  });
+  if (opts.pageToken) params.set("pageToken", opts.pageToken);
+
+  const res = await fetchFn(`https://www.googleapis.com/drive/v3/files?${params.toString()}`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!res.ok) await throwDriveApiError(res);
+
+  const data = (await res.json()) as { files?: DriveVideoItem[]; nextPageToken?: string };
+  return { files: data.files ?? [], nextPageToken: data.nextPageToken };
+}
+
+/** Streams a Google Drive video with HTTP Range forwarding and 401 retry. */
+export async function proxyDriveVideo(
+  req: Request,
+  fileId: string,
+  getToken: (forceRefresh?: boolean) => Promise<string | null>,
+  fetchFn: typeof fetch = fetch,
+): Promise<Response> {
+  const range = req.headers.get("range");
+  const upstreamUrl =
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}` +
+    `?alt=media&supportsAllDrives=true`;
+
+  const requestUpstream = async (token: string) => {
+    const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+    if (range) headers["Range"] = range;
+    return await fetchFn(upstreamUrl, { headers, signal: req.signal });
+  };
+
+  let token = await getToken(false);
+  if (!token) return new Response("Token Google tidak tersedia", { status: 401 });
+
+  let upstream = await requestUpstream(token);
+  if (upstream.status === 401) {
+    await upstream.body?.cancel();
+    token = await getToken(true);
+    if (!token) return new Response("Token Google kedaluwarsa", { status: 401 });
+    upstream = await requestUpstream(token);
+  }
+
+  if (!upstream.ok && upstream.status !== 206) {
+    await upstream.body?.cancel();
+    return new Response("Gagal memutar video dari Google Drive", { status: upstream.status });
+  }
+
+  const outHeaders = new Headers();
+  for (const key of ["content-type", "content-length", "content-range"]) {
+    const val = upstream.headers.get(key);
+    if (val) outHeaders.set(key, val);
+  }
+  if (!outHeaders.has("content-type")) outHeaders.set("content-type", "video/mp4");
+  outHeaders.set("accept-ranges", "bytes");
+  outHeaders.set("cache-control", "private, no-store");
+
+  return new Response(upstream.body, {
+    status: upstream.status,
+    headers: outHeaders,
+  });
+}

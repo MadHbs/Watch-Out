@@ -1,0 +1,402 @@
+import { randomToken, timingSafeEqual, type UserSession } from "./auth.ts";
+import type { DriveFileMeta } from "./drive.ts";
+
+export interface PlaybackState {
+  action?: "play" | "pause" | "seek";
+  playing: boolean;
+  time: number;
+  updatedAt: number;
+  actor: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  senderId: string;
+  sender: string;
+  text: string;
+  sentAt: number;
+}
+
+export interface RoomClient {
+  id: string;
+  name: string;
+  isCreator: boolean;
+  socket: WebSocket;
+}
+
+export interface Room {
+  id: string;
+  inviteSecret: string;
+  creatorId: string;
+  creatorName: string;
+  creatorSession: UserSession;
+  file: DriveFileMeta;
+  playback: PlaybackState;
+  messages: ChatMessage[];
+  clients: Map<string, RoomClient>;
+  createdAt: number;
+  lastActivityAt: number;
+  syncTimer?: ReturnType<typeof setInterval>;
+}
+
+export interface RedisConfig {
+  url: string;
+  token: string;
+}
+
+interface StoredRoomSnapshot {
+  id: string;
+  inviteSecret: string;
+  creatorId: string;
+  creatorName: string;
+  creatorSession: Omit<UserSession, "refreshPromise">;
+  file: DriveFileMeta;
+  playback: PlaybackState;
+  messages: ChatMessage[];
+  createdAt: number;
+  lastActivityAt: number;
+}
+
+export function computeCurrentTime(playback: PlaybackState, now = Date.now()): number {
+  if (!playback.playing) return Math.max(0, playback.time);
+  return Math.max(0, playback.time + (now - playback.updatedAt) / 1000);
+}
+
+export function authorizeRoomAccess(
+  room: Room,
+  key: string | null,
+  session: UserSession | null,
+): { allowed: boolean; isCreator: boolean } {
+  const isCreator = Boolean(session && session.userId === room.creatorId);
+  if (isCreator) return { allowed: true, isCreator: true };
+  if (key && timingSafeEqual(key, room.inviteSecret)) {
+    return { allowed: true, isCreator: false };
+  }
+  return { allowed: false, isCreator: false };
+}
+
+function sanitizeName(raw: unknown, fallback: string): string {
+  if (typeof raw !== "string") return fallback;
+  const clean = raw.trim().replace(/\s+/g, " ").slice(0, 24);
+  return clean || fallback;
+}
+
+export class RoomStore {
+  private rooms = new Map<string, Room>();
+  private guestSeq = 0;
+
+  constructor(
+    private redis?: RedisConfig,
+    private fetchFn: typeof fetch = fetch,
+  ) {}
+
+  private async redisCmd<T = unknown>(args: unknown[]): Promise<T | null> {
+    if (!this.redis) return null;
+    try {
+      const res = await this.fetchFn(this.redis.url, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${this.redis.token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(args),
+      });
+      if (!res.ok) return null;
+      const data = (await res.json()) as { result?: T };
+      return data.result ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async saveRoom(room: Room): Promise<void> {
+    if (!this.redis) return;
+    const snap: StoredRoomSnapshot = {
+      id: room.id,
+      inviteSecret: room.inviteSecret,
+      creatorId: room.creatorId,
+      creatorName: room.creatorName,
+      creatorSession: {
+        sid: room.creatorSession.sid,
+        userId: room.creatorSession.userId,
+        name: room.creatorSession.name,
+        accessToken: room.creatorSession.accessToken,
+        refreshToken: room.creatorSession.refreshToken,
+        expiresAt: room.creatorSession.expiresAt,
+      },
+      file: room.file,
+      playback: room.playback,
+      messages: room.messages,
+      createdAt: room.createdAt,
+      lastActivityAt: room.lastActivityAt,
+    };
+    await this.redisCmd(["SET", `wo:room:${room.id}`, JSON.stringify(snap), "EX", 86400]);
+  }
+
+  async createRoom(creatorSession: UserSession, file: DriveFileMeta): Promise<Room> {
+    const id = randomToken(6);
+    const inviteSecret = randomToken(24);
+    const now = Date.now();
+    const room: Room = {
+      id,
+      inviteSecret,
+      creatorId: creatorSession.userId,
+      creatorName: creatorSession.name,
+      creatorSession,
+      file,
+      playback: {
+        playing: false,
+        time: 0,
+        updatedAt: now,
+        actor: creatorSession.name,
+      },
+      messages: [],
+      clients: new Map(),
+      createdAt: now,
+      lastActivityAt: now,
+    };
+    this.rooms.set(id, room);
+    await this.saveRoom(room);
+    return room;
+  }
+
+  async getRoom(id: string): Promise<Room | undefined> {
+    const local = this.rooms.get(id);
+    if (!this.redis) return local;
+
+    const raw = await this.redisCmd<string>(["GET", `wo:room:${id}`]);
+    if (!raw) {
+      if (local) await this.closeLocalRoom(local);
+      return undefined;
+    }
+    try {
+      const snap = JSON.parse(raw) as StoredRoomSnapshot;
+      if (local) {
+        if (snap.playback.updatedAt > local.playback.updatedAt) local.playback = snap.playback;
+        return local;
+      }
+      const room: Room = {
+        ...snap,
+        creatorSession: { ...snap.creatorSession },
+        clients: new Map(),
+      };
+      this.rooms.set(id, room);
+      return room;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private closeLocalRoom(room: Room): void {
+    if (room.syncTimer !== undefined) clearInterval(room.syncTimer);
+    this.broadcast(room, { type: "room_closed" });
+    for (const client of room.clients.values()) {
+      try {
+        client.socket.close(1000, "Room ditutup oleh pembuat");
+      } catch {
+        // Ignore already-closed sockets.
+      }
+    }
+    this.rooms.delete(room.id);
+  }
+
+  async closeRoom(id: string): Promise<void> {
+    const room = this.rooms.get(id);
+    if (room) this.closeLocalRoom(room);
+    if (this.redis) await this.redisCmd(["DEL", `wo:room:${id}`]);
+  }
+
+  private ensureRedisSyncLoop(room: Room): void {
+    if (!this.redis || room.syncTimer !== undefined) return;
+    const timer = setInterval(async () => {
+      if (!this.rooms.has(room.id) || room.clients.size === 0) {
+        clearInterval(room.syncTimer);
+        room.syncTimer = undefined;
+        return;
+      }
+      const raw = await this.redisCmd<string>(["GET", `wo:room:${room.id}`]);
+      if (raw === null) {
+        await this.closeRoom(room.id);
+        return;
+      }
+      let snap: StoredRoomSnapshot;
+      try {
+        snap = JSON.parse(raw);
+      } catch {
+        return;
+      }
+      if (snap.playback.updatedAt > room.playback.updatedAt) {
+        room.playback = snap.playback;
+        this.broadcast(room, {
+          type: "sync",
+          action: snap.playback.action ?? (snap.playback.playing ? "play" : "pause"),
+          playing: snap.playback.playing,
+          time: snap.playback.time,
+          updatedAt: snap.playback.updatedAt,
+          actor: snap.playback.actor,
+          senderId: "remote",
+        });
+      }
+      const knownIds = new Set(room.messages.map((m) => m.id));
+      for (const msg of snap.messages) {
+        if (!knownIds.has(msg.id)) {
+          room.messages.push(msg);
+          if (room.messages.length > 100) room.messages.shift();
+          this.broadcast(room, { type: "chat", message: msg });
+        }
+      }
+    }, 1000);
+    room.syncTimer = timer;
+    if (typeof Deno !== "undefined" && typeof Deno.unrefTimer === "function") {
+      Deno.unrefTimer(timer);
+    }
+  }
+
+  /** Attaches a WebSocket client to a private room and wires sync handlers. */
+  attachClient(
+    room: Room,
+    socket: WebSocket,
+    opts: { isCreator: boolean; requestedName?: string | null },
+  ): RoomClient {
+    const clientId = randomToken(8);
+    const fallbackName = opts.isCreator
+      ? room.creatorName
+      : `Penonton ${++this.guestSeq}`;
+    const client: RoomClient = {
+      id: clientId,
+      name: sanitizeName(opts.requestedName, fallbackName),
+      isCreator: opts.isCreator,
+      socket,
+    };
+
+    socket.addEventListener("open", () => {
+      room.clients.set(clientId, client);
+      room.lastActivityAt = Date.now();
+      this.ensureRedisSyncLoop(room);
+      this.send(client.socket, {
+        type: "init",
+        clientId,
+        isCreator: client.isCreator,
+        fileName: room.file.name,
+        playback: {
+          ...room.playback,
+          currentTime: computeCurrentTime(room.playback),
+        },
+        messages: room.messages,
+        viewers: this.listViewers(room),
+      });
+      this.broadcastPresence(room);
+    });
+
+    socket.addEventListener("message", (event) => {
+      if (typeof event.data !== "string") return;
+      let msg: Record<string, unknown>;
+      try {
+        msg = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      room.lastActivityAt = Date.now();
+
+      if (msg.type === "sync") {
+        const action = msg.action;
+        const time = msg.time;
+        if (
+          (action !== "play" && action !== "pause" && action !== "seek") ||
+          typeof time !== "number" ||
+          !Number.isFinite(time) ||
+          time < 0
+        ) {
+          return;
+        }
+        const now = Date.now();
+        room.playback = {
+          action,
+          playing: action === "play" ? true : action === "pause" ? false : room.playback.playing,
+          time,
+          updatedAt: now,
+          actor: client.name,
+        };
+        this.broadcast(room, {
+          type: "sync",
+          action,
+          playing: room.playback.playing,
+          time: room.playback.time,
+          updatedAt: now,
+          actor: client.name,
+          senderId: client.id,
+        });
+        void this.saveRoom(room);
+      } else if (msg.type === "heartbeat") {
+        this.send(client.socket, {
+          type: "state",
+          playing: room.playback.playing,
+          currentTime: computeCurrentTime(room.playback),
+          actor: room.playback.actor,
+        });
+      } else if (msg.type === "rename") {
+        client.name = sanitizeName(msg.name, client.name);
+        this.broadcastPresence(room);
+      } else if (msg.type === "chat") {
+        if (typeof msg.text !== "string") return;
+        const text = msg.text.trim().slice(0, 500);
+        if (!text) return;
+        const chatMsg: ChatMessage = {
+          id: randomToken(6),
+          senderId: client.id,
+          sender: client.name,
+          text,
+          sentAt: Date.now(),
+        };
+        // shortcut: in-memory last 100 messages per room, persist or paginate if long watch parties need full logs
+        room.messages.push(chatMsg);
+        if (room.messages.length > 100) room.messages.shift();
+        this.broadcast(room, { type: "chat", message: chatMsg });
+        void this.saveRoom(room);
+      }
+    });
+
+    socket.addEventListener("close", () => {
+      if (room.clients.delete(clientId)) {
+        room.lastActivityAt = Date.now();
+        this.broadcastPresence(room);
+        if (room.clients.size === 0 && room.syncTimer !== undefined) {
+          clearInterval(room.syncTimer);
+          room.syncTimer = undefined;
+        }
+      }
+    });
+
+    return client;
+  }
+
+  private listViewers(room: Room) {
+    return Array.from(room.clients.values()).map((c) => ({
+      id: c.id,
+      name: c.name,
+      isCreator: c.isCreator,
+    }));
+  }
+
+  private broadcastPresence(room: Room): void {
+    this.broadcast(room, {
+      type: "presence",
+      viewers: this.listViewers(room),
+    });
+  }
+
+  private send(socket: WebSocket, payload: unknown): void {
+    if (socket.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify(payload));
+    }
+  }
+
+  private broadcast(room: Room, payload: unknown): void {
+    const json = JSON.stringify(payload);
+    for (const client of room.clients.values()) {
+      if (client.socket.readyState === WebSocket.OPEN) {
+        client.socket.send(json);
+      }
+    }
+  }
+}

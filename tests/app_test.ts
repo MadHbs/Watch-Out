@@ -1,0 +1,491 @@
+import { parseAppUsers, SessionStore } from "../src/auth.ts";
+import { fetchDriveFileMeta, listDriveVideos, parseDriveFileId } from "../src/drive.ts";
+import { RoomStore } from "../src/rooms.ts";
+import { createHandler } from "../src/server.ts";
+
+function assertEquals<T>(actual: T, expected: T): void {
+  if (actual !== expected) {
+    throw new Error(`Expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+  }
+}
+
+function assertMatch(actual: string, pattern: RegExp): void {
+  if (!pattern.test(actual)) {
+    throw new Error(`Expected "${actual}" to match ${pattern}`);
+  }
+}
+
+function assertStringIncludes(actual: string, needle: string): void {
+  if (!actual.includes(needle)) {
+    throw new Error(`Expected string to include "${needle}"`);
+  }
+}
+
+function makeTestApp(mockFetch?: typeof fetch) {
+  const sessions = new SessionStore({
+    clientId: "test-client-id",
+    clientSecret: "test-client-secret",
+    sessionSecret: "test-session-secret-1234567890",
+    appUsers: parseAppUsers("Jihan:pass-j,Najmi:pass-n,Umi:pass-u"),
+  });
+  const rooms = new RoomStore();
+  const handler = createHandler({ sessions, rooms, fetchFn: mockFetch });
+  return { sessions, rooms, handler };
+}
+
+Deno.test("parseDriveFileId handles share URLs, query URLs, raw IDs, and invalid input", () => {
+  assertEquals(
+    parseDriveFileId("https://drive.google.com/file/d/1aBcDeFgHiJkLmNoPqRsTuVwXyZ/view?usp=sharing"),
+    "1aBcDeFgHiJkLmNoPqRsTuVwXyZ",
+  );
+  assertEquals(
+    parseDriveFileId("https://drive.google.com/open?id=1aBcDeFgHiJkLmNoPqRsTuVwXyZ"),
+    "1aBcDeFgHiJkLmNoPqRsTuVwXyZ",
+  );
+  assertEquals(
+    parseDriveFileId("1aBcDeFgHiJkLmNoPqRsTuVwXyZ"),
+    "1aBcDeFgHiJkLmNoPqRsTuVwXyZ",
+  );
+  assertEquals(parseDriveFileId("https://example.com/video.mp4"), null);
+  assertEquals(parseDriveFileId("short"), null);
+});
+
+Deno.test("fetchDriveFileMeta surfaces specific Google Drive API error reasons", async () => {
+  const errFetch = (reason: string): typeof fetch => () =>
+    Promise.resolve(
+      Response.json({ error: { message: "API error", errors: [{ reason }] } }, { status: 403 }),
+    );
+
+  let msg1 = "";
+  try {
+    await fetchDriveFileMeta("1aBcDeFgHiJkLmNoPqRsTuVwXyZ", "tok", errFetch("accessNotConfigured"));
+  } catch (e) {
+    msg1 = (e as Error).message;
+  }
+  assertStringIncludes(msg1, "Google Drive API belum diaktifkan");
+
+  let msg2 = "";
+  try {
+    await fetchDriveFileMeta("1aBcDeFgHiJkLmNoPqRsTuVwXyZ", "tok", errFetch("insufficientPermissions"));
+  } catch (e) {
+    msg2 = (e as Error).message;
+  }
+  assertStringIncludes(msg2, "Izin Google Drive belum dicentang");
+});
+
+Deno.test("listDriveVideos escapes search query and /api/drive/videos requires auth", async () => {
+  let seenUrl = "";
+  const mockFetch: typeof fetch = (input) => {
+    seenUrl = String(input);
+    return Promise.resolve(
+      Response.json({
+        nextPageToken: "p2",
+        files: [
+          {
+            id: "1aBcDeFgHiJkLmNoPqRsTuVwXyZ",
+            name: "Batman's Movie.mp4",
+            mimeType: "video/mp4",
+            size: "1234567",
+            thumbnailLink: "https://lh3.googleusercontent.com/thumb",
+          },
+        ],
+      }),
+    );
+  };
+
+  const direct = await listDriveVideos("tok", { q: "Bat'man" }, mockFetch);
+  assertEquals(direct.files.length, 1);
+  assertStringIncludes(new URL(seenUrl).searchParams.get("q") ?? "", "name contains 'Bat\\'man'");
+
+  const { sessions, handler } = makeTestApp(mockFetch);
+  const unauthRes = await handler(new Request("http://localhost/api/drive/videos"));
+  assertEquals(unauthRes.status, 401);
+
+  const appCookie = (await sessions.createAppCookie("Jihan")).split(";")[0];
+  const noGoogleRes = await handler(
+    new Request("http://localhost/api/drive/videos", { headers: { cookie: appCookie } }),
+  );
+  assertEquals(noGoogleRes.status, 401);
+
+  const { cookie } = await sessions.createSession({
+    userId: "user-1",
+    name: "Andi",
+    accessToken: "tok",
+    expiresAt: Date.now() + 3600_000,
+  });
+  const okRes = await handler(
+    new Request("http://localhost/api/drive/videos?q=Batman", {
+      headers: { cookie: `${appCookie}; ${cookie.split(";")[0]}` },
+    }),
+  );
+  assertEquals(okRes.status, 200);
+  const body = await okRes.json();
+  assertEquals(body.nextPageToken, "p2");
+  assertEquals(body.files[0].name, "Batman's Movie.mp4");
+});
+
+Deno.test("private room enforces creator session and invite link key", async () => {
+  const mockFetch: typeof fetch = (input, init) => {
+    const url = String(input);
+    if (url.includes("alt=media")) {
+      const range = new Headers(init?.headers).get("range");
+      return Promise.resolve(
+        new Response(range ? "chunk" : "full", {
+          status: range ? 206 : 200,
+          headers: {
+            "content-type": "video/mp4",
+            ...(range ? { "content-range": "bytes 0-4/100", "content-length": "5" } : {}),
+          },
+        }),
+      );
+    }
+    return Promise.resolve(
+      Response.json({
+        id: "1aBcDeFgHiJkLmNoPqRsTuVwXyZ",
+        name: "Movie Night.mp4",
+        mimeType: "video/mp4",
+        size: "100",
+      }),
+    );
+  };
+
+  const { sessions, handler } = makeTestApp(mockFetch);
+
+  // Unauthenticated room creation fails.
+  const unauthRes = await handler(
+    new Request("http://localhost/api/rooms", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ driveInput: "1aBcDeFgHiJkLmNoPqRsTuVwXyZ" }),
+    }),
+  );
+  assertEquals(unauthRes.status, 401);
+
+  const appCookie = (await sessions.createAppCookie("Jihan")).split(";")[0];
+  const { cookie } = await sessions.createSession({
+    userId: "user-1",
+    name: "Andi",
+    accessToken: "token-1",
+    expiresAt: Date.now() + 3600_000,
+  });
+  const cookieHeader = `${appCookie}; ${cookie.split(";")[0]}`;
+
+  const createRes = await handler(
+    new Request("http://localhost/api/rooms", {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: cookieHeader },
+      body: JSON.stringify({
+        driveInput: "https://drive.google.com/file/d/1aBcDeFgHiJkLmNoPqRsTuVwXyZ/view",
+      }),
+    }),
+  );
+  assertEquals(createRes.status, 201);
+  const { roomId, roomUrl } = await createRes.json();
+  assertMatch(roomUrl, new RegExp(`^/r/${roomId}\\?key=.+$`));
+
+  // Guest without key is blocked.
+  const noKeyRes = await handler(new Request(`http://localhost/r/${roomId}`));
+  assertEquals(noKeyRes.status, 403);
+
+  // Guest with wrong key is blocked.
+  const wrongKeyRes = await handler(new Request(`http://localhost/r/${roomId}?key=wrong-key`));
+  assertEquals(wrongKeyRes.status, 403);
+
+  // Creator without ?key= is allowed via session cookie.
+  const creatorRes = await handler(
+    new Request(`http://localhost/r/${roomId}`, { headers: { cookie: cookieHeader } }),
+  );
+  assertEquals(creatorRes.status, 200);
+  assertStringIncludes(await creatorRes.text(), "Movie Night.mp4");
+
+  // Guest with valid invite link is allowed directly without login.
+  const guestRes = await handler(new Request(`http://localhost${roomUrl}`));
+  assertEquals(guestRes.status, 200);
+
+  // Video proxy forwards Range header for valid invite key, blocks missing key.
+  const blockedVideo = await handler(new Request(`http://localhost/api/rooms/${roomId}/video`));
+  assertEquals(blockedVideo.status, 403);
+
+  const key = new URL(`http://localhost${roomUrl}`).searchParams.get("key")!;
+  const videoRes = await handler(
+    new Request(`http://localhost/api/rooms/${roomId}/video?key=${encodeURIComponent(key)}`, {
+      headers: { range: "bytes=0-4" },
+    }),
+  );
+  assertEquals(videoRes.status, 206);
+  assertEquals(videoRes.headers.get("content-range"), "bytes 0-4/100");
+  assertEquals(await videoRes.text(), "chunk");
+
+  // Guest cannot delete room; creator can.
+  const delGuest = await handler(
+    new Request(`http://localhost/api/rooms/${roomId}`, { method: "DELETE" }),
+  );
+  assertEquals(delGuest.status, 403);
+
+  const delCreator = await handler(
+    new Request(`http://localhost/api/rooms/${roomId}`, {
+      method: "DELETE",
+      headers: { cookie: cookieHeader },
+    }),
+  );
+  assertEquals(delCreator.status, 200);
+
+  const afterDel = await handler(new Request(`http://localhost${roomUrl}`));
+  assertEquals(afterDel.status, 404);
+});
+
+Deno.test("app login gates dashboard and Google OAuth ?next=picker redirects to openPicker=1", async () => {
+  const mockFetch: typeof fetch = (input) => {
+    const url = String(input);
+    if (url.includes("oauth2.googleapis.com/token")) {
+      return Promise.resolve(Response.json({ access_token: "g-tok", expires_in: 3600 }));
+    }
+    return Promise.resolve(Response.json({ sub: "g-user-1", name: "Ahmad" }));
+  };
+  const { handler } = makeTestApp(mockFetch);
+
+  // Home page shows login form before authentication.
+  const homeUnauth = await handler(new Request("http://localhost/"));
+  assertStringIncludes(await homeUnauth.text(), "Masuk ke Watch-Out");
+
+  // Wrong password or removed admin rejected.
+  const badLogin = await handler(
+    new Request("http://localhost/auth/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ username: "admin", password: "secret-password" }),
+    }),
+  );
+  assertEquals(badLogin.status, 401);
+
+  // Valid multi-user login returns wo_app cookie.
+  const okLogin = await handler(
+    new Request("http://localhost/auth/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ username: "Jihan", password: "pass-j" }),
+    }),
+  );
+  assertEquals(okLogin.status, 200);
+  const appCookie = okLogin.headers.get("set-cookie")!.split(";")[0];
+
+  // /auth/google?next=picker redirects to Google with state cookie carrying |picker.
+  const oauthStart = await handler(
+    new Request("http://localhost/auth/google?next=picker", { headers: { cookie: appCookie } }),
+  );
+  assertEquals(oauthStart.status, 302);
+  const authUrl = new URL(oauthStart.headers.get("location")!);
+  const state = authUrl.searchParams.get("state")!;
+  const stateCookie = oauthStart.headers.get("set-cookie")!.split(";")[0];
+
+  // Callback redirects directly back to /?openPicker=1.
+  const oauthDone = await handler(
+    new Request(`http://localhost/auth/google/callback?code=abc&state=${encodeURIComponent(state)}`, {
+      headers: { cookie: `${appCookie}; ${stateCookie}` },
+    }),
+  );
+  assertEquals(oauthDone.status, 302);
+  assertEquals(oauthDone.headers.get("location"), "/?openPicker=1");
+});
+
+class MockSocket extends EventTarget {
+  readyState = WebSocket.OPEN;
+  sent: Record<string, unknown>[] = [];
+  closed = false;
+
+  send(data: string) {
+    this.sent.push(JSON.parse(data));
+  }
+
+  close() {
+    this.readyState = WebSocket.CLOSED;
+    this.closed = true;
+    this.dispatchEvent(new Event("close"));
+  }
+
+  triggerOpen() {
+    this.dispatchEvent(new Event("open"));
+  }
+
+  triggerMessage(payload: unknown) {
+    this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(payload) }));
+  }
+}
+
+Deno.test("WebSocket sync rejects unauthorized upgrade and broadcasts play/pause across viewers", async () => {
+  const { sessions, rooms, handler } = makeTestApp();
+  const { session } = await sessions.createSession({
+    userId: "host-1",
+    name: "Host",
+    accessToken: "token",
+    expiresAt: Date.now() + 3600_000,
+  });
+  const room = await rooms.createRoom(session, {
+    id: "1aBcDeFgHiJkLmNoPqRsTuVwXyZ",
+    name: "Film.mp4",
+    mimeType: "video/mp4",
+  });
+
+  // Unauthorized WS upgrade is rejected with 403; authorized non-WS gets 426.
+  const badWsRes = await handler(new Request(`http://localhost/ws?roomId=${room.id}`));
+  assertEquals(badWsRes.status, 403);
+
+  const nonUpgradeRes = await handler(
+    new Request(`http://localhost/ws?roomId=${room.id}&key=${encodeURIComponent(room.inviteSecret)}`),
+  );
+  assertEquals(nonUpgradeRes.status, 426);
+
+  const sockA = new MockSocket();
+  const sockB = new MockSocket();
+  rooms.attachClient(room, sockA as unknown as WebSocket, { isCreator: true, requestedName: "Andi" });
+  rooms.attachClient(room, sockB as unknown as WebSocket, { isCreator: false, requestedName: "Budi" });
+
+  sockA.triggerOpen();
+  sockB.triggerOpen();
+
+  const initA = sockA.sent.find((m) => m.type === "init");
+  assertEquals(initA?.fileName, "Film.mp4");
+  assertEquals(initA?.isCreator, true);
+
+  sockA.triggerMessage({ type: "sync", action: "play", time: 12.5 });
+  const playEvtB = sockB.sent.findLast((m) => m.type === "sync");
+  assertEquals(playEvtB?.action, "play");
+  assertEquals(playEvtB?.playing, true);
+  assertEquals(playEvtB?.time, 12.5);
+  assertEquals(playEvtB?.actor, "Andi");
+
+  sockB.triggerMessage({ type: "sync", action: "pause", time: 25.0 });
+  const pauseEvtA = sockA.sent.findLast((m) => m.type === "sync");
+  assertEquals(pauseEvtA?.action, "pause");
+  assertEquals(pauseEvtA?.playing, false);
+  assertEquals(pauseEvtA?.time, 25.0);
+  assertEquals(pauseEvtA?.actor, "Budi");
+
+  // Chat ignores whitespace and broadcasts valid messages + keeps history for new joiners.
+  sockA.triggerMessage({ type: "chat", text: "   " });
+  assertEquals(sockB.sent.some((m) => m.type === "chat"), false);
+
+  sockA.triggerMessage({ type: "chat", text: "Halo semua!" });
+  const chatEvtB = sockB.sent.findLast((m) => m.type === "chat") as
+    | { message: { sender: string; text: string } }
+    | undefined;
+  assertEquals(chatEvtB?.message.sender, "Andi");
+  assertEquals(chatEvtB?.message.text, "Halo semua!");
+
+  const sockC = new MockSocket();
+  rooms.attachClient(room, sockC as unknown as WebSocket, { isCreator: false, requestedName: "Citra" });
+  sockC.triggerOpen();
+  const initC = sockC.sent.find((m) => m.type === "init") as
+    | { messages: Array<{ text: string }> }
+    | undefined;
+  assertEquals(initC?.messages.length, 1);
+  assertEquals(initC?.messages[0].text, "Halo semua!");
+
+  await rooms.closeRoom(room.id);
+  assertEquals(sockA.closed, true);
+  assertEquals(sockB.closed, true);
+});
+
+Deno.test("PWA manifest, service worker, PNG icons, and mobile standalone tags work", async () => {
+  const { sessions, rooms, handler } = makeTestApp();
+
+  const manifestRes = await handler(new Request("http://localhost/manifest.webmanifest"));
+  assertEquals(manifestRes.status, 200);
+  const manifest = await manifestRes.json();
+  assertEquals(manifest.display, "standalone");
+  assertEquals(manifest.icons.length, 2);
+
+  const swRes = await handler(new Request("http://localhost/sw.js"));
+  assertEquals(swRes.status, 200);
+  assertStringIncludes(await swRes.text(), "self.addEventListener");
+
+  const iconRes = await handler(new Request("http://localhost/icon-192.png"));
+  assertEquals(iconRes.status, 200);
+  const iconBytes = new Uint8Array(await iconRes.arrayBuffer());
+  assertEquals(iconBytes[0], 137);
+  assertEquals(iconBytes[1], 80);
+  assertEquals(iconBytes[2], 78);
+  assertEquals(iconBytes[3], 71);
+
+  const homeHtml = await (await handler(new Request("http://localhost/"))).text();
+  assertStringIncludes(homeHtml, 'name="apple-mobile-web-app-capable" content="yes"');
+  assertStringIncludes(homeHtml, "viewport-fit=cover");
+  assertEquals(homeHtml.includes("\u2014"), false);
+
+  const { session } = await sessions.createSession({
+    userId: "host-1",
+    name: "Host",
+    accessToken: "token",
+    expiresAt: Date.now() + 3600_000,
+  });
+  const room = await rooms.createRoom(session, {
+    id: "1aBcDeFgHiJkLmNoPqRsTuVwXyZ",
+    name: "Film.mp4",
+    mimeType: "video/mp4",
+  });
+  const roomHtml = await (
+    await handler(new Request(`http://localhost/r/${room.id}?key=${encodeURIComponent(room.inviteSecret)}`))
+  ).text();
+  assertStringIncludes(roomHtml, 'rel="manifest" href="/manifest.webmanifest"');
+  assertStringIncludes(roomHtml, 'id="fs-back-btn"');
+  assertStringIncludes(roomHtml, 'id="fs-chat-btn"');
+  assertStringIncludes(roomHtml, 'id="fs-chat-drawer"');
+  assertStringIncludes(roomHtml, 'id="fs-chat-form"');
+  assertEquals(roomHtml.includes("\u2014"), false);
+});
+
+Deno.test("stateless session cookie and Redis RoomStore hydrate across serverless instances", async () => {
+  const cfg = {
+    clientId: "cid",
+    clientSecret: "csec",
+    sessionSecret: "shared-secret-across-instances-1234",
+    appUsers: parseAppUsers("Jihan:p1,Najmi:p2,Umi:p3"),
+  };
+  const instanceA = new SessionStore(cfg);
+  const instanceB = new SessionStore(cfg);
+
+  const { session, cookie } = await instanceA.createSession({
+    userId: "g-1",
+    name: "Jihan",
+    accessToken: "acc-1",
+    refreshToken: "ref-1",
+    expiresAt: Date.now() + 3600_000,
+  });
+  const hydrated = await instanceB.getSession(
+    new Request("http://localhost/", { headers: { cookie: cookie.split(";")[0] } }),
+  );
+  assertEquals(hydrated?.userId, "g-1");
+  assertEquals(hydrated?.accessToken, "acc-1");
+  assertEquals(hydrated?.refreshToken, "ref-1");
+
+  const kv = new Map<string, string>();
+  const redisFetch: typeof fetch = async (_url, init) => {
+    const args = JSON.parse(String(init?.body)) as string[];
+    const cmd = args[0];
+    if (cmd === "SET") {
+      kv.set(args[1], args[2]);
+      return Response.json({ result: "OK" });
+    }
+    if (cmd === "GET") return Response.json({ result: kv.get(args[1]) ?? null });
+    if (cmd === "DEL") {
+      kv.delete(args[1]);
+      return Response.json({ result: 1 });
+    }
+    return Response.json({ result: null });
+  };
+
+  const roomsA = new RoomStore({ url: "https://redis.test", token: "tok" }, redisFetch);
+  const roomsB = new RoomStore({ url: "https://redis.test", token: "tok" }, redisFetch);
+
+  const created = await roomsA.createRoom(session, {
+    id: "1aBcDeFgHiJkLmNoPqRsTuVwXyZ",
+    name: "Shared.mp4",
+    mimeType: "video/mp4",
+  });
+  const loaded = await roomsB.getRoom(created.id);
+  assertEquals(loaded?.file.name, "Shared.mp4");
+  assertEquals(loaded?.inviteSecret, created.inviteSecret);
+
+  await roomsA.closeRoom(created.id);
+  assertEquals(await roomsB.getRoom(created.id), undefined);
+});
