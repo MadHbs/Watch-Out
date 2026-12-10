@@ -394,9 +394,20 @@ Deno.test("WebSocket sync rejects unauthorized upgrade and broadcasts play/pause
   assertEquals(initC?.messages[2].text, "Halo semua!");
   assertEquals(initC?.messages[3].text, "Citra bergabung ke room");
 
+  sockC.close();
+  const leaveEvtB = sockB.sent.findLast((m) => m.type === "chat") as
+    | { message: { kind?: string; text: string } }
+    | undefined;
+  assertEquals(leaveEvtB?.message.kind, "system");
+  assertEquals(leaveEvtB?.message.text, "Citra keluar dari room");
+
   await rooms.closeRoom(room.id);
   assertEquals(sockA.closed, true);
   assertEquals(sockB.closed, true);
+  // Closing the room must not append spurious leave messages after room_closed.
+  const msgTypesAfterClose = sockB.sent.slice(-2).map((m) => m.type);
+  assertEquals(msgTypesAfterClose.includes("room_closed"), true);
+  assertEquals(sockB.sent.at(-1)?.type, "room_closed");
 });
 
 Deno.test("GET /api/rooms lists active rooms for logged-in users and removes closed rooms", async () => {

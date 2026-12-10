@@ -443,6 +443,7 @@ export class RoomStore {
   private closeLocalRoom(room: Room): void {
     if (room.syncTimer !== undefined) clearInterval(room.syncTimer);
     this.broadcast(room, { type: "room_closed" });
+    this.rooms.delete(room.id);
     for (const client of room.clients.values()) {
       try {
         client.socket.close(1000, "Room ditutup oleh pembuat");
@@ -450,7 +451,6 @@ export class RoomStore {
         // Ignore already-closed sockets.
       }
     }
-    this.rooms.delete(room.id);
   }
 
   async closeRoom(id: string): Promise<void> {
@@ -552,17 +552,7 @@ export class RoomStore {
       this.ensureRedisSyncLoop(room);
       let joinMsg: ChatMessage | null = null;
       if (!opts.reconnect) {
-        joinMsg = {
-          id: randomToken(6),
-          senderId: "system",
-          sender: "Sistem",
-          text: `${client.name} bergabung ke room`,
-          sentAt: Date.now(),
-          kind: "system",
-        };
-        // shortcut: in-memory last 100 messages per room, persist or paginate if long watch parties need full logs
-        room.messages.push(joinMsg);
-        if (room.messages.length > 100) room.messages.shift();
+        joinMsg = this.pushSystemMessage(room, `${client.name} bergabung ke room`);
       }
       this.send(client.socket, {
         type: "init",
@@ -757,17 +747,36 @@ export class RoomStore {
     });
 
     socket.addEventListener("close", () => {
-      if (room.clients.delete(clientId)) {
-        room.lastActivityAt = Date.now();
+      if (!room.clients.delete(clientId)) return;
+      room.lastActivityAt = Date.now();
+      if (this.rooms.has(room.id)) {
         this.broadcastPresence(room);
-        if (room.clients.size === 0 && room.syncTimer !== undefined) {
-          clearInterval(room.syncTimer);
-          room.syncTimer = undefined;
-        }
+        const leaveMsg = this.pushSystemMessage(room, `${client.name} keluar dari room`);
+        this.broadcast(room, { type: "chat", message: leaveMsg });
+        void this.saveRoom(room);
+      }
+      if (room.clients.size === 0 && room.syncTimer !== undefined) {
+        clearInterval(room.syncTimer);
+        room.syncTimer = undefined;
       }
     });
 
     return client;
+  }
+
+  private pushSystemMessage(room: Room, text: string): ChatMessage {
+    const sysMsg: ChatMessage = {
+      id: randomToken(6),
+      senderId: "system",
+      sender: "Sistem",
+      text,
+      sentAt: Date.now(),
+      kind: "system",
+    };
+    // shortcut: in-memory last 100 messages per room, persist or paginate if long watch parties need full logs
+    room.messages.push(sysMsg);
+    if (room.messages.length > 100) room.messages.shift();
+    return sysMsg;
   }
 
   private listViewers(room: Room) {
