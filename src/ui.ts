@@ -1224,6 +1224,23 @@ export function renderRoomPage(opts: {
       background: var(--primary);
       border-color: var(--primary);
     }
+    .fs-clock {
+      pointer-events: none;
+      padding: 6px 10px;
+      border-radius: 999px;
+      background: rgba(12, 12, 16, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      color: #F4F4F6;
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .sync-clock {
+      margin-top: 6px;
+      font-size: 13px;
+      color: var(--tertiary);
+      font-variant-numeric: tabular-nums;
+    }
     .fs-chat-drawer {
       display: none;
       opacity: 0;
@@ -1386,6 +1403,7 @@ export function renderRoomPage(opts: {
               </svg>
               <span>Kembali</span>
             </button>
+            <span id="fs-clock" class="fs-clock mono" aria-label="Waktu film realtime">00:00</span>
             <button id="fs-chat-btn" class="btn fs-ctrl-btn" type="button" aria-expanded="false" aria-controls="fs-chat-drawer">
               <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
                 <path d="M2.5 3.5h11v7.5H6l-3.5 2.5V3.5z" />
@@ -1419,6 +1437,7 @@ export function renderRoomPage(opts: {
             <div>
               <h2 id="sync-heading" class="mono" style="font-size:12px; color:var(--muted); font-weight:600;">STATUS SINKRONISASI</h2>
               <div id="sync-status" style="font-weight:600; margin-top:4px;" aria-live="polite">Menghubungkan ke room...</div>
+              <div id="video-clock" class="sync-clock mono">00:00</div>
             </div>
             <div style="display:flex; gap:8px; flex-wrap:wrap;">
               <button id="next-btn" class="btn btn-primary" type="button" disabled aria-label="Putar film berikutnya di queue">
@@ -1506,6 +1525,8 @@ export function renderRoomPage(opts: {
     const fsChatForm = document.getElementById("fs-chat-form");
     const fsChatInput = document.getElementById("fs-chat-input");
     const statusEl = document.getElementById("sync-status");
+    const videoClockEl = document.getElementById("video-clock");
+    const fsClockEl = document.getElementById("fs-clock");
     const viewerCountEl = document.getElementById("viewer-count");
     const viewerPillEl = document.getElementById("viewer-pill");
     const viewerTabCountEl = document.getElementById("viewer-tab-count");
@@ -1551,16 +1572,39 @@ export function renderRoomPage(opts: {
 
     let ws = null;
     let myClientId = null;
+    let hasInitialized = false;
     let isApplyingRemote = false;
     let applyTimer = null;
     let roomClosed = false;
     let pendingState = null;
+    let lastPlayback = null;
+    let statusPrefix = "";
     let fsFallback = false;
     let fsUnread = 0;
     let activeFileId = CFG.fileId;
     let roomQueue = [];
     let driveNextPage = null;
     let driveQuery = "";
+    const STORAGE_KEY = "watchout_room_" + CFG.roomId;
+    const localMessages = [];
+    const renderedMsgIds = new Set();
+
+    function saveLocalState() {
+      try {
+        const cur = Number.isFinite(video.currentTime) && video.currentTime > 0
+          ? video.currentTime
+          : (lastPlayback ? lastPlayback.time : 0);
+        sessionStorage.setItem(STORAGE_KEY, JSON.stringify({
+          messages: localMessages.slice(-100),
+          playback: {
+            playing: !video.paused,
+            time: cur,
+            updatedAt: lastPlayback ? lastPlayback.updatedAt : Date.now(),
+            actor: lastPlayback ? lastPlayback.actor : (nameInput.value.trim() || "Penonton"),
+          },
+        }));
+      } catch {}
+    }
 
     function selectRailTab(which) {
       tabChat.setAttribute("aria-selected", String(which === "chat"));
@@ -1584,14 +1628,31 @@ export function renderRoomPage(opts: {
       return h > 0 ? h + ":" + mm + ":" + ss : mm + ":" + ss;
     }
 
+    function updateVideoClock() {
+      const cur = Number.isFinite(video.currentTime) ? Math.max(0, video.currentTime) : 0;
+      const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+      if (dur > 0) {
+        const rem = Math.max(0, dur - cur);
+        videoClockEl.textContent = fmtTime(cur) + " / " + fmtTime(dur) + "  (-" + fmtTime(rem) + ")";
+        fsClockEl.textContent = fmtTime(cur) + " / -" + fmtTime(rem);
+      } else {
+        videoClockEl.textContent = fmtTime(cur);
+        fsClockEl.textContent = fmtTime(cur);
+      }
+      if (statusPrefix) {
+        statusEl.textContent = statusPrefix + " (" + fmtTime(cur) + ")";
+      }
+    }
+
     function markRemoteApplying() {
       isApplyingRemote = true;
       clearTimeout(applyTimer);
       applyTimer = setTimeout(() => { isApplyingRemote = false; }, 450);
     }
 
-    async function applyPlayback(playing, targetTime, actor, label) {
+    async function applyPlayback(playing, targetTime, actor, label, livePrefix) {
       pendingState = { playing, targetTime, actor };
+      lastPlayback = { playing, time: targetTime, updatedAt: Date.now(), actor };
       markRemoteApplying();
       if (video.readyState >= 1 && Number.isFinite(targetTime) && Math.abs(video.currentTime - targetTime) > 0.6) {
         video.currentTime = targetTime;
@@ -1600,25 +1661,39 @@ export function renderRoomPage(opts: {
         try {
           if (video.paused) await video.play();
           gateEl.style.display = "none";
-          statusEl.textContent = label || ("Diputar oleh " + actor + " (" + fmtTime(targetTime) + ")");
+          statusPrefix = livePrefix || ("Diputar oleh " + actor);
+          statusEl.textContent = (label || statusPrefix) + " (" + fmtTime(targetTime) + ")";
         } catch {
+          statusPrefix = "";
           gateEl.style.display = "flex";
           statusEl.textContent = "Ketuk tombol di pemutar untuk ikut memutar";
         }
       } else {
         if (!video.paused) video.pause();
+        statusPrefix = "";
         gateEl.style.display = "none";
         statusEl.textContent = label || ("Dijeda oleh " + actor + " pada " + fmtTime(targetTime));
       }
+      updateVideoClock();
+      saveLocalState();
     }
 
     function sendSync(action) {
       if (isApplyingRemote || !ws || ws.readyState !== WebSocket.OPEN) return;
       if (video.error || video.readyState === 0) return;
+      const myName = nameInput.value.trim() || "Anda";
+      lastPlayback = {
+        playing: action === "play" ? true : action === "pause" ? false : !video.paused,
+        time: video.currentTime,
+        updatedAt: Date.now(),
+        actor: myName,
+      };
+      saveLocalState();
       ws.send(JSON.stringify({ type: "sync", action, time: video.currentTime }));
     }
 
     video.addEventListener("error", async () => {
+      statusPrefix = "";
       let detail = "Video gagal dimuat.";
       try {
         const res = await fetch(video.currentSrc, { headers: { Range: "bytes=0-1" } });
@@ -1630,6 +1705,7 @@ export function renderRoomPage(opts: {
       statusEl.textContent = detail;
     });
     video.addEventListener("loadedmetadata", () => {
+      updateVideoClock();
       if (!pendingState) return;
       if (Number.isFinite(pendingState.targetTime) && Math.abs(video.currentTime - pendingState.targetTime) > 0.6) {
         markRemoteApplying();
@@ -1639,11 +1715,15 @@ export function renderRoomPage(opts: {
         markRemoteApplying();
         video.play().then(() => {
           gateEl.style.display = "none";
+          updateVideoClock();
         }).catch(() => {
           gateEl.style.display = "flex";
         });
       }
     });
+    for (const evt of ["durationchange", "timeupdate", "seeking", "seeked", "play", "pause", "ended"]) {
+      video.addEventListener(evt, updateVideoClock);
+    }
     video.addEventListener("playing", () => {
       setTimeout(() => {
         if (!video.paused && video.readyState >= 2 && video.videoWidth === 0) {
@@ -1852,12 +1932,17 @@ export function renderRoomPage(opts: {
     }
 
     function appendChat(m, isLive = true) {
+      if (!m || !m.id || renderedMsgIds.has(m.id)) return;
+      renderedMsgIds.add(m.id);
+      localMessages.push(m);
+      if (localMessages.length > 100) localMessages.shift();
       appendChatTo(chatListEl, chatEmptyEl, m, isLive);
       appendChatTo(fsChatListEl, fsChatEmptyEl, m, isLive);
       if (isLive && m.kind !== "system" && playerShell.classList.contains("is-fs") && !fsChatDrawer.classList.contains("is-open") && m.senderId !== myClientId) {
         fsUnread++;
         updateFsChatLabel();
       }
+      if (isLive) saveLocalState();
     }
 
     if (copyBtn && CFG.inviteUrl) {
@@ -2116,12 +2201,23 @@ export function renderRoomPage(opts: {
     });
     driveMoreBtn.addEventListener("click", () => loadRoomDriveVideos(true));
 
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(STORAGE_KEY) || "null");
+      if (saved && Array.isArray(saved.messages)) {
+        for (const m of saved.messages) appendChat(m, false);
+      }
+      if (saved && saved.playback && typeof saved.playback.time === "number") {
+        lastPlayback = saved.playback;
+      }
+    } catch {}
+
     function connect() {
       if (roomClosed) return;
       const proto = location.protocol === "https:" ? "wss:" : "ws:";
       const params = new URLSearchParams({ roomId: CFG.roomId });
       if (CFG.inviteKey) params.set("key", CFG.inviteKey);
       if (nameInput.value.trim()) params.set("name", nameInput.value.trim());
+      if (hasInitialized) params.set("reconnect", "1");
 
       ws = new WebSocket(proto + "//" + location.host + "/ws?" + params.toString());
 
@@ -2140,19 +2236,58 @@ export function renderRoomPage(opts: {
           }
           renderViewers(msg.viewers);
           renderQueue(msg.queue || []);
-          chatListEl.querySelectorAll(".chat-msg").forEach((el) => el.remove());
-          fsChatListEl.querySelectorAll(".chat-msg").forEach((el) => el.remove());
-          if (chatEmptyEl) chatEmptyEl.style.display = msg.messages.length ? "none" : "block";
-          if (fsChatEmptyEl) fsChatEmptyEl.style.display = msg.messages.length ? "none" : "block";
           for (const m of msg.messages) appendChat(m, false);
-          applyPlayback(
-            msg.playback.playing,
-            msg.playback.currentTime,
-            msg.playback.actor,
-            msg.playback.playing
-              ? "Tersinkronisasi | Diputar oleh " + msg.playback.actor
-              : "Tersinkronisasi | Dijeda pada " + fmtTime(msg.playback.currentTime),
-          );
+
+          const hasPriorLocal = hasInitialized || localMessages.length > 0 || Boolean(lastPlayback && lastPlayback.time > 0.5);
+          const localTime = Number.isFinite(video.currentTime) && video.currentTime > 0
+            ? video.currentTime
+            : (lastPlayback ? lastPlayback.time : 0);
+          const localPlaying = hasInitialized ? !video.paused : Boolean(lastPlayback && lastPlayback.playing);
+
+          if (msg.coldRoom && hasPriorLocal && (localMessages.length > 0 || localTime > 0.5 || localPlaying)) {
+            if (!hasInitialized && localTime > 0.5) {
+              applyPlayback(
+                localPlaying,
+                localTime,
+                lastPlayback?.actor || "Penonton",
+                localPlaying ? "Tersinkronisasi | Diputar oleh " + (lastPlayback?.actor || "Penonton") : undefined,
+                localPlaying ? "Tersinkronisasi | Diputar oleh " + (lastPlayback?.actor || "Penonton") : "",
+              );
+            } else {
+              updateVideoClock();
+              saveLocalState();
+            }
+            hasInitialized = true;
+            ws.send(JSON.stringify({
+              type: "state_restore",
+              playback: {
+                playing: localPlaying,
+                time: localTime,
+                updatedAt: Date.now(),
+                actor: lastPlayback?.actor || nameInput.value.trim() || "Penonton",
+              },
+              messages: localMessages.slice(-100),
+            }));
+            return;
+          }
+
+          const wasInit = hasInitialized;
+          hasInitialized = true;
+          const drift = Number.isFinite(video.currentTime) ? Math.abs(video.currentTime - msg.playback.currentTime) : Infinity;
+          if (!wasInit || drift > 2.5 || video.paused === msg.playback.playing) {
+            applyPlayback(
+              msg.playback.playing,
+              msg.playback.currentTime,
+              msg.playback.actor,
+              msg.playback.playing
+                ? "Tersinkronisasi | Diputar oleh " + msg.playback.actor
+                : "Tersinkronisasi | Dijeda pada " + fmtTime(msg.playback.currentTime),
+              msg.playback.playing ? "Tersinkronisasi | Diputar oleh " + msg.playback.actor : "",
+            );
+          } else {
+            updateVideoClock();
+            saveLocalState();
+          }
         } else if (msg.type === "presence") {
           renderViewers(msg.viewers);
         } else if (msg.type === "queue") {
@@ -2170,28 +2305,36 @@ export function renderRoomPage(opts: {
             msg.playback.currentTime || 0,
             msg.actor,
             "Memutar dari antrean: " + msg.file.name + " (" + msg.actor + ")",
+            msg.playback.playing ? "Memutar dari antrean (" + msg.actor + ")" : "",
           );
         } else if (msg.type === "chat") {
           appendChat(msg.message);
         } else if (msg.type === "sync") {
+          lastPlayback = { playing: msg.playing, time: msg.time, updatedAt: Date.now(), actor: msg.actor };
           if (msg.senderId === myClientId) {
+            statusPrefix = msg.playing ? "Diputar oleh Anda" : "";
             statusEl.textContent = msg.playing
               ? "Diputar oleh Anda (" + fmtTime(msg.time) + ")"
               : "Dijeda oleh Anda pada " + fmtTime(msg.time);
+            saveLocalState();
             return;
           }
           const label = msg.action === "pause"
             ? "Dijeda oleh " + msg.actor + " pada " + fmtTime(msg.time)
             : msg.action === "seek"
             ? msg.actor + " melompat ke " + fmtTime(msg.time)
-            : "Diputar oleh " + msg.actor + " (" + fmtTime(msg.time) + ")";
-          applyPlayback(msg.playing, msg.time, msg.actor, label);
+            : "Diputar oleh " + msg.actor;
+          const prefix = msg.playing ? ("Diputar oleh " + msg.actor) : "";
+          applyPlayback(msg.playing, msg.time, msg.actor, label, prefix);
         } else if (msg.type === "state") {
-          if (Math.abs(video.currentTime - msg.currentTime) > 1.5 || video.paused === msg.playing) {
+          lastPlayback = { playing: msg.playing, time: msg.currentTime, updatedAt: Date.now(), actor: msg.actor };
+          if (Math.abs(video.currentTime - msg.currentTime) > 2.5 || video.paused === msg.playing) {
             applyPlayback(msg.playing, msg.currentTime, msg.actor);
           }
         } else if (msg.type === "room_closed") {
           roomClosed = true;
+          statusPrefix = "";
+          try { sessionStorage.removeItem(STORAGE_KEY); } catch {}
           video.pause();
           statusEl.textContent = "Room telah ditutup oleh pembuat room.";
           location.href = "/";
@@ -2200,12 +2343,20 @@ export function renderRoomPage(opts: {
 
       ws.addEventListener("close", () => {
         if (roomClosed) return;
+        statusPrefix = "";
+        saveLocalState();
         statusEl.textContent = "Koneksi terputus, menyambung ulang...";
         setTimeout(connect, 2000);
       });
     }
 
+    // iOS Safari throttles timeupdate events during inline playback; poll at 250ms while playing so the countdown stays realtime.
     setInterval(() => {
+      if (!video.paused && !video.ended) updateVideoClock();
+    }, 250);
+
+    setInterval(() => {
+      saveLocalState();
       if (ws && ws.readyState === WebSocket.OPEN && !isApplyingRemote && !video.seeking) {
         ws.send(JSON.stringify({ type: "heartbeat" }));
       }

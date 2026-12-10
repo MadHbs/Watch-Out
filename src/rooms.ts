@@ -53,6 +53,7 @@ export interface Room {
   clients: Map<string, RoomClient>;
   createdAt: number;
   lastActivityAt: number;
+  hasActivity?: boolean;
   syncTimer?: ReturnType<typeof setInterval>;
 }
 
@@ -78,7 +79,7 @@ interface StoredRoomSnapshot {
 
 export function computeCurrentTime(playback: PlaybackState, now = Date.now()): number {
   if (!playback.playing) return Math.max(0, playback.time);
-  return Math.max(0, playback.time + (now - playback.updatedAt) / 1000);
+  return Math.max(0, playback.time + Math.max(0, now - playback.updatedAt) / 1000);
 }
 
 export function authorizeRoomAccess(
@@ -248,6 +249,7 @@ export class RoomStore {
       fileToken: await this.signRoomFile(room.id, file.id),
     };
     room.queue.push(item);
+    room.hasActivity = true;
     room.lastActivityAt = Date.now();
     this.broadcast(room, { type: "queue", queue: room.queue });
     await this.saveRoom(room);
@@ -258,6 +260,7 @@ export class RoomStore {
     const next = room.queue.filter((item) => item.queueId !== queueId);
     if (next.length === room.queue.length) return room.queue;
     room.queue = next;
+    room.hasActivity = true;
     room.lastActivityAt = Date.now();
     this.broadcast(room, { type: "queue", queue: room.queue });
     await this.saveRoom(room);
@@ -289,6 +292,7 @@ export class RoomStore {
       updatedAt: now,
       actor,
     };
+    room.hasActivity = true;
     room.lastActivityAt = now;
 
     this.broadcast(room, {
@@ -402,6 +406,25 @@ export class RoomStore {
       const snap = JSON.parse(raw) as StoredRoomSnapshot;
       if (local) {
         if (snap.playback.updatedAt > local.playback.updatedAt) local.playback = snap.playback;
+        if (snap.lastActivityAt > local.lastActivityAt) {
+          local.lastActivityAt = snap.lastActivityAt;
+          if (snap.file.id !== local.file.id) {
+            local.file = snap.file;
+            local.activeFileToken = snap.activeFileToken;
+          }
+          if (Array.isArray(snap.queue)) local.queue = snap.queue;
+        }
+        if (Array.isArray(snap.messages) && snap.messages.length) {
+          const knownIds = new Set(local.messages.map((m) => m.id));
+          for (const m of snap.messages) {
+            if (!knownIds.has(m.id)) {
+              local.messages.push(m);
+              knownIds.add(m.id);
+            }
+          }
+          local.messages.sort((a, b) => a.sentAt - b.sentAt);
+          if (local.messages.length > 100) local.messages.splice(0, local.messages.length - 100);
+        }
         return local;
       }
       const room: Room = {
@@ -509,7 +532,7 @@ export class RoomStore {
   attachClient(
     room: Room,
     socket: WebSocket,
-    opts: { isCreator: boolean; requestedName?: string | null },
+    opts: { isCreator: boolean; requestedName?: string | null; reconnect?: boolean },
   ): RoomClient {
     const clientId = randomToken(8);
     const fallbackName = opts.isCreator
@@ -523,24 +546,29 @@ export class RoomStore {
     };
 
     socket.addEventListener("open", () => {
+      const coldRoom = !room.hasActivity && room.messages.length === 0 && room.playback.updatedAt <= room.createdAt;
       room.clients.set(clientId, client);
       room.lastActivityAt = Date.now();
       this.ensureRedisSyncLoop(room);
-      const joinMsg: ChatMessage = {
-        id: randomToken(6),
-        senderId: "system",
-        sender: "Sistem",
-        text: `${client.name} bergabung ke room`,
-        sentAt: Date.now(),
-        kind: "system",
-      };
-      // shortcut: in-memory last 100 messages per room, persist or paginate if long watch parties need full logs
-      room.messages.push(joinMsg);
-      if (room.messages.length > 100) room.messages.shift();
+      let joinMsg: ChatMessage | null = null;
+      if (!opts.reconnect) {
+        joinMsg = {
+          id: randomToken(6),
+          senderId: "system",
+          sender: "Sistem",
+          text: `${client.name} bergabung ke room`,
+          sentAt: Date.now(),
+          kind: "system",
+        };
+        // shortcut: in-memory last 100 messages per room, persist or paginate if long watch parties need full logs
+        room.messages.push(joinMsg);
+        if (room.messages.length > 100) room.messages.shift();
+      }
       this.send(client.socket, {
         type: "init",
         clientId,
         isCreator: client.isCreator,
+        coldRoom,
         file: room.file,
         fileToken: room.activeFileToken,
         fileName: room.file.name,
@@ -553,10 +581,12 @@ export class RoomStore {
         viewers: this.listViewers(room),
       });
       this.broadcastPresence(room);
-      for (const other of room.clients.values()) {
-        if (other.id !== clientId) this.send(other.socket, { type: "chat", message: joinMsg });
+      if (joinMsg) {
+        for (const other of room.clients.values()) {
+          if (other.id !== clientId) this.send(other.socket, { type: "chat", message: joinMsg });
+        }
+        void this.saveRoom(room);
       }
-      void this.saveRoom(room);
     });
 
     socket.addEventListener("message", (event) => {
@@ -588,6 +618,7 @@ export class RoomStore {
           updatedAt: now,
           actor: client.name,
         };
+        room.hasActivity = true;
         this.broadcast(room, {
           type: "sync",
           action,
@@ -617,10 +648,99 @@ export class RoomStore {
         );
       } else if (msg.type === "queue_remove") {
         if (typeof msg.queueId === "string") void this.removeFromQueue(room, msg.queueId);
+      } else if (msg.type === "state_restore") {
+        // Restore state onto a freshly recycled serverless instance before it has newer activity.
+        const isColdInstance = !room.hasActivity && room.messages.every((m) => m.kind === "system");
+        if (!isColdInstance) return;
+
+        let changed = false;
+        const rawPb = msg.playback as Record<string, unknown> | undefined;
+        if (
+          rawPb &&
+          typeof rawPb.playing === "boolean" &&
+          typeof rawPb.time === "number" &&
+          Number.isFinite(rawPb.time) &&
+          rawPb.time >= 0
+        ) {
+          room.playback = {
+            action: rawPb.playing ? "play" : "pause",
+            playing: rawPb.playing,
+            time: rawPb.time,
+            updatedAt: Date.now(),
+            actor: sanitizeName(rawPb.actor, client.name),
+          };
+          changed = true;
+          for (const other of room.clients.values()) {
+            if (other.id !== clientId) {
+              this.send(other.socket, {
+                type: "sync",
+                action: room.playback.action ?? (room.playback.playing ? "play" : "pause"),
+                playing: room.playback.playing,
+                time: room.playback.time,
+                updatedAt: room.playback.updatedAt,
+                actor: room.playback.actor,
+                senderId: client.id,
+              });
+            }
+          }
+        }
+
+        if (Array.isArray(msg.messages)) {
+          const existing = [...room.messages];
+          const seen = new Set<string>();
+          const merged: ChatMessage[] = [];
+          for (const rawItem of msg.messages.slice(-100)) {
+            if (!rawItem || typeof rawItem !== "object") continue;
+            const item = rawItem as Record<string, unknown>;
+            if (
+              typeof item.id !== "string" ||
+              typeof item.text !== "string" ||
+              !item.text.trim() ||
+              typeof item.sentAt !== "number" ||
+              !Number.isFinite(item.sentAt)
+            ) {
+              continue;
+            }
+            if (seen.has(item.id)) continue;
+            seen.add(item.id);
+            merged.push({
+              id: item.id.slice(0, 32),
+              senderId: typeof item.senderId === "string" ? item.senderId.slice(0, 32) : "restored",
+              sender: sanitizeName(item.sender, "Penonton"),
+              text: item.text.trim().slice(0, 500),
+              sentAt: item.sentAt,
+              kind: item.kind === "system" ? "system" : undefined,
+            });
+          }
+          for (const m of existing) {
+            if (!seen.has(m.id)) {
+              seen.add(m.id);
+              merged.push(m);
+            }
+          }
+          if (merged.length) {
+            merged.sort((a, b) => a.sentAt - b.sentAt);
+            const existingIds = new Set(existing.map((m) => m.id));
+            room.messages = merged.slice(-100);
+            for (const m of room.messages) {
+              if (!existingIds.has(m.id)) {
+                for (const other of room.clients.values()) {
+                  if (other.id !== clientId) this.send(other.socket, { type: "chat", message: m });
+                }
+              }
+            }
+            changed = true;
+          }
+        }
+        if (changed) {
+          room.hasActivity = true;
+          void this.saveRoom(room);
+        }
       } else if (msg.type === "chat") {
         if (typeof msg.text !== "string") return;
         const text = msg.text.trim().slice(0, 500);
         if (!text) return;
+        room.hasActivity = true;
         const chatMsg: ChatMessage = {
           id: randomToken(6),
           senderId: client.id,

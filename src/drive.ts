@@ -186,7 +186,7 @@ export async function proxyDriveVideo(
     );
   }
   outHeaders.set("accept-ranges", "bytes");
-  outHeaders.set("cache-control", "private, no-store");
+  outHeaders.set("cache-control", "private, max-age=60");
 
   return new Response(upstream.body, {
     status: upstream.status,

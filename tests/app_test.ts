@@ -528,6 +528,8 @@ Deno.test("PWA manifest, service worker, PNG icons, and mobile standalone tags w
   assertStringIncludes(roomHtml, 'id="fs-chat-btn"');
   assertStringIncludes(roomHtml, 'id="fs-chat-drawer"');
   assertStringIncludes(roomHtml, 'id="fs-chat-form"');
+  assertStringIncludes(roomHtml, 'id="video-clock"');
+  assertStringIncludes(roomHtml, 'id="fs-clock"');
   assertEquals(roomHtml.includes("\u2014"), false);
 });
 
@@ -704,4 +706,72 @@ Deno.test("room queue, Next advance, and signed file token streaming work", asyn
   void room;
   void handler;
   void rooms;
+});
+
+Deno.test("reconnect skips duplicate join notice and state_restore recovers cold stateless room", async () => {
+  const secret = "stateless-reconnect-secret-1234";
+  const sessions = new SessionStore({
+    clientId: "cid",
+    clientSecret: "csec",
+    sessionSecret: secret,
+    appUsers: parseAppUsers("Jihan:p1"),
+  });
+  const instanceA = new RoomStore(undefined, fetch, secret);
+  const instanceB = new RoomStore(undefined, fetch, secret);
+
+  const { session } = await sessions.createSession({
+    userId: "u-jihan",
+    name: "Jihan",
+    accessToken: "acc",
+    expiresAt: Date.now() + 3600_000,
+  });
+  const origRoom = await instanceA.createRoom(session, {
+    id: "1aBcDeFgHiJkLmNoPqRsTuVwXyZ",
+    name: "Rekonstruksi.mp4",
+    mimeType: "video/mp4",
+  });
+
+  // Simulate serverless recycle: instanceB hydrates from s1. key with empty messages & time=0.
+  const coldRoom = await instanceB.getRoom(origRoom.id, origRoom.inviteSecret);
+  assertEquals(Boolean(coldRoom), true);
+
+  const sockA = new MockSocket();
+  instanceB.attachClient(coldRoom!, sockA as unknown as WebSocket, {
+    isCreator: true,
+    requestedName: "Jihan",
+    reconnect: true,
+  });
+  sockA.triggerOpen();
+
+  const initA = sockA.sent.find((m) => m.type === "init") as
+    | { coldRoom: boolean; messages: unknown[] }
+    | undefined;
+  assertEquals(initA?.coldRoom, true);
+  assertEquals(initA?.messages.length, 0);
+
+  // Client restores playback & chat messages onto the cold serverless instance.
+  sockA.triggerMessage({
+    type: "state_restore",
+    playback: { playing: true, time: 425.5, updatedAt: Date.now(), actor: "Jihan" },
+    messages: [
+      { id: "m1", senderId: "s1", sender: "Jihan", text: "Masih lanjut menit 7!", sentAt: 1000 },
+    ],
+  });
+
+  // A peer reconnecting right after gets warm state and restored chat without resetting to 00:00.
+  const sockB = new MockSocket();
+  instanceB.attachClient(coldRoom!, sockB as unknown as WebSocket, {
+    isCreator: false,
+    requestedName: "Najmi",
+    reconnect: true,
+  });
+  sockB.triggerOpen();
+  const initB = sockB.sent.find((m) => m.type === "init") as
+    | { coldRoom: boolean; playback: { playing: boolean; currentTime: number }; messages: Array<{ text: string }> }
+    | undefined;
+  assertEquals(initB?.coldRoom, false);
+  assertEquals(initB?.playback.playing, true);
+  assertEquals(initB!.playback.currentTime >= 425.5, true);
+  assertEquals(initB?.messages.length, 1);
+  assertEquals(initB?.messages[0].text, "Masih lanjut menit 7!");
 });

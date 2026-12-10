@@ -342,6 +342,7 @@ export function createHandler(deps: AppDeps): (req: Request) => Promise<Response
       deps.rooms.attachClient(room, socket, {
         isCreator: access.isCreator,
         requestedName: url.searchParams.get("name"),
+        reconnect: url.searchParams.get("reconnect") === "1",
       });
       return response;
     }
