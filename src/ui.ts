@@ -18,13 +18,13 @@ function pwaHead(title: string): string {
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Watch-Out" />
-  <meta name="theme-color" content="#070709" />
+  <meta name="theme-color" content="#09090D" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="apple-touch-icon" sizes="192x192" href="/icon-192.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700&display=swap" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Manrope:wght@500;600;700&display=swap" />
   <title>${escHtml(title)}</title>`;
 }
 
@@ -36,18 +36,20 @@ const SW_REGISTER_SCRIPT = `
 
 const BASE_CSS = `
   :root {
-    --bg: #070709;
-    --surface: #121216;
-    --surface-2: #1A1A21;
+    --bg: #09090D;
+    --surface-low: #121218;
+    --surface: #14141B;
+    --surface-high: #1E1E28;
+    --surface-btn: #27272E;
     --border: #2C2C38;
     --border-strong: #5E6273;
-    --text: #F5F6FA;
-    --muted: #B3B7C2;
-    --accent: #E50914;
-    --accent-hover: #C80812;
-    --accent-soft: rgba(229, 9, 20, 0.16);
-    --danger: #FCA5A5;
-    --ok: #22C55E;
+    --text: #F4F4F5;
+    --muted: #A1A1AA;
+    --primary: #E11D48;
+    --primary-hover: #BE123C;
+    --primary-container: #881337;
+    --tertiary: #6EE7B7;
+    --rose: #FDA4AF;
     --ease: cubic-bezier(0.22, 1, 0.36, 1);
   }
   *, *::before, *::after { box-sizing: border-box; }
@@ -61,7 +63,7 @@ const BASE_CSS = `
     margin: 0;
     min-height: 100dvh;
     background:
-      linear-gradient(180deg, rgba(168, 12, 20, 0.42) 0%, rgba(75, 7, 12, 0.18) 260px, rgba(7, 7, 9, 0) 560px),
+      radial-gradient(ellipse 90% 340px at 50% 0%, rgba(225, 29, 72, 0.24) 0%, rgba(136, 19, 55, 0.1) 52%, rgba(9, 9, 13, 0) 100%),
       var(--bg);
     color: var(--text);
     line-height: 1.5;
@@ -70,10 +72,8 @@ const BASE_CSS = `
   }
   a[href], button:not(:disabled), [role="button"], label[for] { cursor: pointer; }
   button:disabled { cursor: not-allowed; opacity: 0.6; }
-  :focus-visible {
-    outline: 2px solid #FFFFFF;
-    outline-offset: 2px;
-  }
+  :focus-visible { outline: 2px solid #FFFFFF; outline-offset: 2px; }
+  .mono { font-family: "JetBrains Mono", ui-monospace, monospace; }
   .sr-only {
     position: absolute;
     width: 1px;
@@ -90,7 +90,7 @@ const BASE_CSS = `
     top: 0;
     z-index: 20;
     padding-top: env(safe-area-inset-top);
-    background: rgba(7, 7, 9, 0.84);
+    background: rgba(9, 9, 13, 0.86);
     backdrop-filter: blur(12px);
     border-bottom: 1px solid var(--border);
   }
@@ -102,7 +102,7 @@ const BASE_CSS = `
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 10px;
     flex-wrap: wrap;
   }
   .brand {
@@ -112,25 +112,39 @@ const BASE_CSS = `
     text-decoration: none;
     color: var(--text);
     font-weight: 700;
-    font-size: 18px;
-    letter-spacing: 0.02em;
+    font-size: 16px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
     min-height: 44px;
   }
   .brand-mark {
     width: 30px;
     height: 30px;
-    border-radius: 7px;
-    background: linear-gradient(135deg, var(--accent) 0%, #5A060B 100%);
+    border-radius: 8px;
+    background: linear-gradient(135deg, var(--primary) 0%, var(--primary-container) 100%);
     display: grid;
     place-items: center;
     flex-shrink: 0;
     transition: transform 240ms var(--ease);
   }
   .brand:hover .brand-mark { transform: scale(1.06); }
+  .avatar-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 999px;
+    background: var(--primary);
+    color: #FFFFFF;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+  }
   .wrap {
     max-width: 1240px;
     margin: 0 auto;
-    padding: 20px max(16px, env(safe-area-inset-right)) 16px max(16px, env(safe-area-inset-left));
+    padding: 18px max(16px, env(safe-area-inset-right)) 20px max(16px, env(safe-area-inset-left));
   }
   h1, h2 { text-wrap: balance; margin: 0; }
   p { text-wrap: pretty; }
@@ -145,17 +159,9 @@ const BASE_CSS = `
   .card {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 14px;
-    padding: 20px;
+    border-radius: 16px;
+    padding: 18px;
     min-width: 0;
-  }
-  .hero-card {
-    max-width: 640px;
-    margin: 24px auto 0;
-    background: linear-gradient(180deg, #17171D 0%, var(--surface) 100%);
-    border: 1px solid #3B2024;
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
-    animation: stageIn 440ms var(--ease) both;
   }
   .btn {
     display: inline-flex;
@@ -164,10 +170,10 @@ const BASE_CSS = `
     gap: 8px;
     min-height: 44px;
     min-width: 44px;
-    padding: 10px 16px;
-    border-radius: 10px;
+    padding: 10px 18px;
+    border-radius: 999px;
     border: 1px solid var(--border-strong);
-    background: var(--surface-2);
+    background: var(--surface-btn);
     color: var(--text);
     font-family: inherit;
     font-size: 14px;
@@ -175,38 +181,43 @@ const BASE_CSS = `
     text-decoration: none;
     transition: background-color 220ms var(--ease), border-color 220ms var(--ease), transform 220ms var(--ease);
   }
-  .btn:hover:not(:disabled) { background: #24242E; border-color: #82879B; }
+  .btn:hover:not(:disabled) { background: #32323B; border-color: #82879B; }
   .btn:active:not(:disabled) { transform: scale(0.98); }
   .btn-primary {
-    background: var(--accent);
-    border-color: var(--accent);
+    background: var(--primary);
+    border-color: var(--primary);
     color: #FFFFFF;
-    box-shadow: 0 8px 24px rgba(229, 9, 20, 0.28);
+    box-shadow: 0 8px 24px rgba(225, 29, 72, 0.28);
   }
   .btn-primary:hover:not(:disabled) {
-    background: var(--accent-hover);
-    border-color: var(--accent-hover);
+    background: var(--primary-hover);
+    border-color: var(--primary-hover);
+  }
+  .btn-icon {
+    width: 44px;
+    padding: 0;
+    border-radius: 999px;
   }
   .btn-danger {
-    background: rgba(229, 9, 20, 0.14);
-    border-color: #B91C1C;
-    color: #FECACA;
+    background: rgba(225, 29, 72, 0.14);
+    border-color: #BE123C;
+    color: #FECDD3;
   }
   .btn-danger:hover:not(:disabled) {
-    background: rgba(229, 9, 20, 0.26);
-    border-color: #EF4444;
+    background: rgba(225, 29, 72, 0.28);
+    border-color: #FB7185;
   }
   .input {
     width: 100%;
     min-height: 44px;
     padding: 10px 14px;
-    border-radius: 10px;
+    border-radius: 12px;
     border: 1px solid var(--border-strong);
-    background: #0B0B0E;
+    background: var(--surface-low);
     color: var(--text);
     font-family: inherit;
     font-size: 16px;
-    transition: border-color 220ms var(--ease);
+    transition: border-color 220ms var(--ease), background-color 220ms var(--ease);
   }
   .input::placeholder { color: #8E94A4; }
   .input:hover { border-color: #82879B; }
@@ -217,30 +228,35 @@ const BASE_CSS = `
     align-items: center;
     gap: 6px;
     padding: 4px 10px;
-    border-radius: 6px;
-    font-size: 12px;
+    border-radius: 999px;
+    font-size: 11px;
     font-weight: 600;
-    background: var(--surface-2);
+    letter-spacing: 0.03em;
+    background: var(--surface-high);
     border: 1px solid var(--border);
     color: var(--text);
   }
   .tag-crimson {
-    background: var(--accent-soft);
-    border-color: rgba(229, 9, 20, 0.45);
-    color: #FECACA;
+    background: rgba(225, 29, 72, 0.18);
+    border-color: rgba(225, 29, 72, 0.5);
+    color: #FECDD3;
+  }
+  .tag-mint {
+    background: rgba(6, 78, 59, 0.45);
+    border-color: rgba(110, 231, 183, 0.45);
+    color: var(--tertiary);
   }
   .error-box {
     color: #FECACA;
-    background: rgba(185, 28, 28, 0.2);
-    border: 1px solid rgba(239, 68, 68, 0.5);
-    border-radius: 10px;
+    background: rgba(153, 27, 27, 0.26);
+    border: 1px solid rgba(248, 113, 113, 0.5);
+    border-radius: 12px;
     padding: 10px 12px;
     font-size: 14px;
   }
   @media (min-width: 760px) {
-    .wrap { padding: 28px max(24px, env(safe-area-inset-right)) 24px max(24px, env(safe-area-inset-left)); }
-    .card { padding: 24px; }
-    .hero-card { margin-top: 40px; }
+    .wrap { padding: 26px max(24px, env(safe-area-inset-right)) 24px max(24px, env(safe-area-inset-left)); }
+    .card { padding: 22px; }
   }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {
@@ -272,16 +288,24 @@ export function renderHomePage(opts: {
   appUser: string | null;
   googleUser: { name: string } | null;
 }): string {
+  const initials = opts.appUser ? opts.appUser.slice(0, 2).toUpperCase() : "";
   const headerRight = opts.appUser
-    ? `<button id="install-app-btn" class="btn" type="button" style="display:none;">Pasang Aplikasi</button>
+    ? `<button id="header-search-btn" class="btn btn-icon" type="button" aria-label="Cari film di Google Drive">
+         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+           <circle cx="7" cy="7" r="4.5" />
+           <path d="M10.5 10.5L14 14" />
+         </svg>
+       </button>
+       <button id="install-app-btn" class="btn" type="button" style="display:none;">Pasang</button>
+       <span class="avatar-badge" title="${escHtml(opts.appUser)}">${escHtml(initials)}</span>
        <form method="POST" action="/auth/logout" style="margin:0;">
          <button class="btn" type="submit">Keluar</button>
        </form>`
-    : `<button id="install-app-btn" class="btn" type="button" style="display:none;">Pasang Aplikasi</button>`;
+    : `<button id="install-app-btn" class="btn" type="button" style="display:none;">Pasang</button>`;
 
   const content = !opts.configured
     ? `
-      <section class="card hero-card">
+      <section class="card spotlight-card" style="max-width: 580px; margin: 28px auto 0;">
         <span class="tag tag-crimson">Konfigurasi Diperlukan</span>
         <h1 style="margin-top: 12px; font-size: clamp(24px, 4vw, 32px);">Lengkapi Pengaturan Server</h1>
         <p class="muted" style="margin: 10px 0 0;">
@@ -290,19 +314,20 @@ export function renderHomePage(opts: {
       </section>`
     : !opts.appUser
     ? `
-      <section class="card hero-card" style="max-width: 460px;">
-        <h1 style="font-size: clamp(24px, 4vw, 30px);">Masuk ke Watch-Out</h1>
+      <section class="card spotlight-card" style="max-width: 460px; margin: 36px auto 0;">
+        <span class="tag tag-crimson">Nonton Bareng Privat</span>
+        <h1 style="margin-top: 12px; font-size: clamp(24px, 4vw, 30px);">Masuk ke Watch-Out</h1>
         <p class="muted" style="margin: 8px 0 20px;">
-          Masuk dengan akun aplikasi Anda untuk membuat room nonton privat dari Google Drive.
+          Masuk dengan akun aplikasi Anda untuk memilih film dari Google Drive dan membuat room nonton privat.
         </p>
         <form id="login-form" style="display:grid; gap:14px;">
           <div>
             <label class="label" for="username">Username</label>
-            <input id="username" class="input" type="text" required autocomplete="username" placeholder="Masukkan username" />
+            <input id="username" class="input" type="text" required autocomplete="username" enterkeyhint="next" placeholder="Masukkan username" />
           </div>
           <div>
             <label class="label" for="password">Password</label>
-            <input id="password" class="input" type="password" required autocomplete="current-password" placeholder="Masukkan password" />
+            <input id="password" class="input" type="password" required autocomplete="current-password" enterkeyhint="done" placeholder="Masukkan password" />
           </div>
           <div id="login-err" class="error-box" role="alert" style="display:none;"></div>
           <button id="login-btn" class="btn btn-primary" type="submit" style="width:100%;">Masuk</button>
@@ -338,62 +363,101 @@ export function renderHomePage(opts: {
         });
       </script>`
     : `
-      <section class="card hero-card">
-        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap;">
-          <div>
-            <h1 style="font-size: clamp(24px, 4vw, 32px);">Buat Room Nonton</h1>
-            <p class="muted" style="margin: 6px 0 0;">
-              Masuk sebagai <strong>${escHtml(opts.appUser)}</strong>
+      <div class="dash-stack">
+        <section id="spotlight" class="spotlight-card">
+          <img id="spotlight-bg" class="spotlight-bg" width="1280" height="720" referrerpolicy="no-referrer" alt="" />
+          <div class="spotlight-scrim" aria-hidden="true"></div>
+          <div class="spotlight-body">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <span class="tag ${opts.googleUser ? "tag-mint" : "tag-crimson"} mono">
+                ${opts.googleUser ? `DRIVE: ${escHtml(opts.googleUser.name.toUpperCase())}` : "DRIVE BELUM TERHUBUNG"}
+              </span>
+              <span id="spotlight-meta" class="tag mono" style="display:none;"></span>
+            </div>
+            <h1 id="spotlight-title" style="margin-top: 12px; font-size: clamp(24px, 4vw, 34px);">
+              Siap Nonton Bareng?
+            </h1>
+            <p id="spotlight-desc" class="muted" style="margin: 8px 0 18px; max-width: 56ch;">
+              Pilih film langsung dari Google Drive Anda, bagikan link room privat ke teman, dan nikmati pemutaran serta chat tersinkron.
             </p>
-          </div>
-          <span class="tag ${opts.googleUser ? "tag-crimson" : ""}">
-            ${opts.googleUser ? `Drive: ${escHtml(opts.googleUser.name)}` : "Drive belum terhubung"}
-          </span>
-        </div>
-
-        <form id="create-form" style="margin-top: 22px; display:grid; gap:14px;">
-          <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
-            <button id="pick-drive-btn" class="btn btn-primary" type="button" style="flex:1 1 220px;">
-              Pilih Film dari Drive
-            </button>
-          </div>
-
-          <div id="selected-preview" class="selected-preview">
-            <img id="selected-thumb" width="92" height="52" referrerpolicy="no-referrer" alt="Preview poster film terpilih" />
-            <div style="min-width:0; flex:1;">
-              <div id="selected-name" style="font-weight:600; font-size:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"></div>
-              <div id="selected-meta" class="muted" style="font-size:13px;"></div>
+            <div style="display:flex; gap:10px; flex-wrap:wrap;">
+              <button id="pick-drive-btn" class="btn btn-primary" type="button">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                  <path d="M4 2.5v11l9-5.5-9-5.5z" />
+                </svg>
+                <span>Pilih Film dari Drive</span>
+              </button>
+              <button id="focus-link-btn" class="btn" type="button">Tempel Link Drive</button>
             </div>
           </div>
+        </section>
 
-          <div>
-            <label class="label" for="drive-input">Link atau ID File Google Drive</label>
-            <input
-              id="drive-input"
-              class="input"
-              type="text"
-              required
-              placeholder="Atau tempel link video Google Drive di sini"
-            />
-          </div>
+        <section class="card" style="animation: stageIn 460ms var(--ease) 70ms backwards;">
+          <form id="create-form" style="display:grid; gap:12px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+              <label class="label" for="drive-input" style="margin:0;">Link atau ID File Google Drive</label>
+              <span class="muted mono" style="font-size:12px;">ROOM PRIVAT</span>
+            </div>
+            <div id="selected-preview" class="selected-preview">
+              <img id="selected-thumb" width="92" height="52" referrerpolicy="no-referrer" alt="Preview poster film terpilih" />
+              <div style="min-width:0; flex:1;">
+                <div id="selected-name" style="font-weight:600; font-size:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"></div>
+                <div id="selected-meta" class="muted mono" style="font-size:12px;"></div>
+              </div>
+            </div>
+            <div style="display:flex; gap:10px; flex-wrap:wrap;">
+              <input
+                id="drive-input"
+                class="input"
+                type="text"
+                required
+                enterkeyhint="go"
+                placeholder="https://drive.google.com/file/d/.../view"
+                style="flex: 1 1 260px;"
+              />
+              <button id="submit-btn" class="btn" type="submit" style="flex: 0 1 auto;">Buat Room Privat</button>
+            </div>
+            <div id="err" class="error-box" role="alert" style="display:none;"></div>
+          </form>
+        </section>
+      </div>
 
-          <div id="err" class="error-box" role="alert" style="display:none;"></div>
-          <button id="submit-btn" class="btn" type="submit" style="width:100%;">Buat Room Privat</button>
-        </form>
-      </section>
+      <nav class="mobile-nav" aria-label="Navigasi cepat">
+        <a class="mobile-nav-item is-active" href="#top" id="mnav-home">
+          <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <path d="M8 1.5L1.5 7v7.5h4.5V10h4v4.5h4.5V7L8 1.5z" />
+          </svg>
+          <span>Beranda</span>
+        </a>
+        <button class="mobile-nav-item" type="button" id="mnav-pick">
+          <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+            <circle cx="7" cy="7" r="4.5" />
+            <path d="M10.5 10.5L14 14" />
+          </svg>
+          <span>Cari Film</span>
+        </button>
+        <button class="mobile-nav-item" type="button" id="mnav-link">
+          <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+            <path d="M6.5 9.5l3-3M5 11a3 3 0 010-4.2l1.6-1.6a3 3 0 014.2 4.2M11 5a3 3 0 010 4.2L9.4 10.8a3 3 0 01-4.2-4.2" />
+          </svg>
+          <span>Link Drive</span>
+        </button>
+      </nav>
 
       <div id="drive-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="drive-modal-title">
         <div class="modal-card">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
-            <h2 id="drive-modal-title" style="font-size:20px;">Pilih Film dari Google Drive</h2>
+            <div>
+              <h2 id="drive-modal-title" style="font-size:19px;">Katalog Film Drive</h2>
+              <div id="drive-status" class="muted" style="font-size:13px;" aria-live="polite"></div>
+            </div>
             <button id="close-modal-btn" class="btn" type="button">Tutup</button>
           </div>
           <form id="drive-search-form" style="display:flex; gap:8px; flex-wrap:wrap;">
             <label class="sr-only" for="drive-search-input">Cari judul film</label>
-            <input id="drive-search-input" class="input" type="search" placeholder="Cari judul film..." style="flex:1 1 200px;" />
+            <input id="drive-search-input" class="input" type="search" enterkeyhint="search" placeholder="Cari judul film di Drive..." style="flex:1 1 200px;" />
             <button class="btn btn-primary" type="submit">Cari</button>
           </form>
-          <div id="drive-status" class="muted" aria-live="polite"></div>
           <div id="drive-grid" class="drive-grid"></div>
           <button id="drive-more-btn" class="btn" type="button" style="display:none; align-self:center;">Muat Lebih Banyak</button>
         </div>
@@ -406,6 +470,10 @@ export function renderHomePage(opts: {
         const errEl = document.getElementById("err");
         const btn = document.getElementById("submit-btn");
         const pickBtn = document.getElementById("pick-drive-btn");
+        const headerSearchBtn = document.getElementById("header-search-btn");
+        const focusLinkBtn = document.getElementById("focus-link-btn");
+        const mnavPick = document.getElementById("mnav-pick");
+        const mnavLink = document.getElementById("mnav-link");
         const modal = document.getElementById("drive-modal");
         const closeModalBtn = document.getElementById("close-modal-btn");
         const searchForm = document.getElementById("drive-search-form");
@@ -417,6 +485,10 @@ export function renderHomePage(opts: {
         const selThumb = document.getElementById("selected-thumb");
         const selName = document.getElementById("selected-name");
         const selMeta = document.getElementById("selected-meta");
+        const spotTitle = document.getElementById("spotlight-title");
+        const spotDesc = document.getElementById("spotlight-desc");
+        const spotMeta = document.getElementById("spotlight-meta");
+        const spotBg = document.getElementById("spotlight-bg");
 
         let nextPageToken = null;
         let activeQuery = "";
@@ -446,14 +518,24 @@ export function renderHomePage(opts: {
         }
 
         function selectVideo(v) {
+          const metaStr = [fmtDuration(v.videoMediaMetadata?.durationMillis), fmtBytes(v.size)].filter(Boolean).join(" | ") || v.mimeType;
           input.value = v.id;
           selName.textContent = v.name;
-          selMeta.textContent = [fmtDuration(v.videoMediaMetadata?.durationMillis), fmtBytes(v.size)].filter(Boolean).join(" | ") || v.mimeType;
+          selMeta.textContent = metaStr;
+          spotTitle.textContent = v.name;
+          spotDesc.textContent = "Film siap dibuatkan room privat. Klik Buat Room Privat lalu bagikan link undangannya.";
+          spotMeta.textContent = metaStr;
+          spotMeta.style.display = "inline-flex";
           if (v.thumbnailLink) {
             selThumb.src = v.thumbnailLink;
             selThumb.style.display = "block";
+            spotBg.src = v.thumbnailLink;
+            spotBg.style.display = "block";
+            spotBg.style.opacity = "0.42";
           } else {
             selThumb.style.display = "none";
+            spotBg.style.display = "none";
+            spotBg.style.opacity = "0";
           }
           selBox.style.display = "flex";
           btn.classList.add("btn-primary");
@@ -496,7 +578,7 @@ export function renderHomePage(opts: {
           const dur = fmtDuration(v.videoMediaMetadata?.durationMillis);
           if (dur) {
             const badge = document.createElement("span");
-            badge.className = "drive-dur";
+            badge.className = "drive-dur mono";
             badge.textContent = dur;
             thumb.appendChild(badge);
           }
@@ -507,9 +589,9 @@ export function renderHomePage(opts: {
           title.className = "drive-title";
           title.textContent = v.name;
           const meta = document.createElement("div");
-          meta.className = "muted";
-          meta.style.fontSize = "12px";
-          meta.textContent = fmtBytes(v.size) || "Video";
+          meta.className = "muted mono";
+          meta.style.fontSize = "11px";
+          meta.textContent = fmtBytes(v.size) || "VIDEO";
           info.append(title, meta);
 
           card.append(thumb, info);
@@ -522,7 +604,7 @@ export function renderHomePage(opts: {
             nextPageToken = null;
             showLoadingSkeletons();
           }
-          driveStatus.textContent = "Memuat daftar video dari Google Drive...";
+          driveStatus.textContent = "Memuat video dari Google Drive...";
           moreBtn.style.display = "none";
           try {
             const params = new URLSearchParams();
@@ -540,7 +622,7 @@ export function renderHomePage(opts: {
             nextPageToken = data.nextPageToken || null;
             moreBtn.style.display = nextPageToken ? "inline-flex" : "none";
             driveStatus.textContent = driveGrid.children.length
-              ? "Ketuk salah satu film untuk memilih:"
+              ? driveGrid.children.length + " film tersedia"
               : "Tidak ada video yang cocok di Google Drive Anda.";
           } catch (err) {
             if (!append) driveGrid.textContent = "";
@@ -559,7 +641,16 @@ export function renderHomePage(opts: {
           if (!driveGrid.children.length) loadDriveVideos(false);
         }
 
+        function focusLinkInput() {
+          input.scrollIntoView({ behavior: "smooth", block: "center" });
+          input.focus();
+        }
+
         pickBtn.addEventListener("click", openDrivePicker);
+        if (headerSearchBtn) headerSearchBtn.addEventListener("click", openDrivePicker);
+        if (mnavPick) mnavPick.addEventListener("click", openDrivePicker);
+        focusLinkBtn.addEventListener("click", focusLinkInput);
+        if (mnavLink) mnavLink.addEventListener("click", focusLinkInput);
         closeModalBtn.addEventListener("click", closeModal);
         modal.addEventListener("click", (e) => { if (e.target === modal) closeModal(); });
         document.addEventListener("keydown", (e) => {
@@ -582,7 +673,7 @@ export function renderHomePage(opts: {
           e.preventDefault();
           errEl.style.display = "none";
           btn.disabled = true;
-          btn.textContent = "Memeriksa file Drive...";
+          btn.textContent = "Memeriksa Drive...";
           try {
             const res = await fetch("/api/rooms", {
               method: "POST",
@@ -602,11 +693,40 @@ export function renderHomePage(opts: {
       </script>`;
 
   const homeCss = `
+    .dash-stack { display: grid; gap: 16px; max-width: 920px; margin: 0 auto; }
+    .spotlight-card {
+      position: relative;
+      overflow: hidden;
+      border-radius: 18px;
+      border: 1px solid #3A1D26;
+      background: linear-gradient(135deg, rgba(225, 29, 72, 0.22) 0%, rgba(136, 19, 55, 0.1) 46%, var(--surface) 100%);
+      padding: 22px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+      animation: stageIn 440ms var(--ease) both;
+    }
+    .spotlight-bg {
+      display: none;
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      opacity: 0;
+      transition: opacity 360ms var(--ease);
+      pointer-events: none;
+    }
+    .spotlight-scrim {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(180deg, rgba(9, 9, 13, 0.35) 0%, rgba(18, 18, 24, 0.92) 78%);
+      pointer-events: none;
+    }
+    .spotlight-body { position: relative; z-index: 1; }
     body.modal-lock { overflow: hidden; }
     .modal-backdrop {
       position: fixed;
       inset: 0;
-      background: rgba(5, 5, 8, 0.84);
+      background: rgba(5, 5, 9, 0.86);
       display: flex;
       opacity: 0;
       visibility: hidden;
@@ -617,11 +737,7 @@ export function renderHomePage(opts: {
       z-index: 50;
       transition: opacity 260ms var(--ease), visibility 260ms var(--ease);
     }
-    .modal-backdrop.is-open {
-      opacity: 1;
-      visibility: visible;
-      pointer-events: auto;
-    }
+    .modal-backdrop.is-open { opacity: 1; visibility: visible; pointer-events: auto; }
     .modal-card {
       width: 100%;
       max-width: 880px;
@@ -632,7 +748,7 @@ export function renderHomePage(opts: {
       gap: 12px;
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 16px;
+      border-radius: 18px;
       padding: 16px;
       box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
       transform: translateY(16px) scale(0.98);
@@ -640,21 +756,21 @@ export function renderHomePage(opts: {
       transition: transform 320ms var(--ease), opacity 280ms var(--ease);
     }
     .modal-card > :not(.drive-grid) { flex-shrink: 0; }
-    .modal-backdrop.is-open .modal-card {
-      transform: translateY(0) scale(1);
-      opacity: 1;
-    }
+    .modal-backdrop.is-open .modal-card { transform: translateY(0) scale(1); opacity: 1; }
     .drive-grid {
       flex: 1 1 0%;
       min-height: 180px;
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       grid-auto-rows: max-content;
       align-content: start;
-      gap: 12px;
+      gap: 10px;
       overflow-y: auto;
       -webkit-overflow-scrolling: touch;
       padding: 4px 2px;
+    }
+    @media (min-width: 680px) {
+      .drive-grid { grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)); gap: 12px; }
     }
     @keyframes skelSweep {
       from { transform: translateX(-100%); }
@@ -663,11 +779,11 @@ export function renderHomePage(opts: {
     .drive-skeleton {
       position: relative;
       overflow: hidden;
-      min-height: 140px;
+      min-height: 132px;
       aspect-ratio: 16 / 11;
       border-radius: 12px;
       border: 1px solid var(--border);
-      background: #14141B;
+      background: var(--surface-low);
     }
     .drive-skeleton::after {
       content: "";
@@ -682,7 +798,7 @@ export function renderHomePage(opts: {
       padding: 0;
       border-radius: 12px;
       border: 1px solid var(--border);
-      background: #0D0D11;
+      background: var(--surface-low);
       color: var(--text);
       overflow: hidden;
       display: flex;
@@ -690,20 +806,20 @@ export function renderHomePage(opts: {
       animation: stageIn 320ms var(--ease) both;
       transition: transform 240ms var(--ease), border-color 240ms var(--ease);
     }
-    .drive-item:hover { border-color: var(--accent); transform: translateY(-2px); }
+    .drive-item:hover { border-color: var(--primary); transform: translateY(-2px); }
     .drive-item:active { transform: scale(0.98); }
     .drive-thumb {
       position: relative;
       width: 100%;
-      min-height: 120px;
+      min-height: 100px;
       flex-shrink: 0;
       aspect-ratio: 16 / 9;
-      background: #1A1A22;
+      background: var(--surface-high);
       display: flex;
       align-items: center;
       justify-content: center;
       color: var(--muted);
-      font-size: 13px;
+      font-size: 12px;
       overflow: hidden;
     }
     .drive-thumb img {
@@ -716,18 +832,18 @@ export function renderHomePage(opts: {
     .drive-item:hover .drive-thumb img { transform: scale(1.04); }
     .drive-dur {
       position: absolute;
-      right: 8px;
-      bottom: 8px;
-      background: rgba(7, 7, 9, 0.86);
+      right: 6px;
+      bottom: 6px;
+      background: rgba(9, 9, 13, 0.88);
       color: #FFFFFF;
-      padding: 2px 7px;
+      padding: 2px 6px;
       border-radius: 6px;
-      font-size: 12px;
+      font-size: 11px;
       font-weight: 600;
     }
-    .drive-info { padding: 10px 12px; min-width: 0; }
+    .drive-info { padding: 10px; min-width: 0; }
     .drive-title {
-      font-size: 14px;
+      font-size: 13px;
       font-weight: 600;
       white-space: nowrap;
       overflow: hidden;
@@ -738,18 +854,51 @@ export function renderHomePage(opts: {
       align-items: center;
       gap: 12px;
       padding: 10px;
-      border-radius: 10px;
-      border: 1px solid rgba(229, 9, 20, 0.5);
-      background: rgba(229, 9, 20, 0.12);
+      border-radius: 12px;
+      border: 1px solid rgba(225, 29, 72, 0.55);
+      background: rgba(225, 29, 72, 0.12);
       animation: stageIn 280ms var(--ease) both;
     }
     .selected-preview img {
       width: 92px;
       aspect-ratio: 16 / 9;
       object-fit: cover;
-      border-radius: 6px;
-      background: #1A1A22;
+      border-radius: 8px;
+      background: var(--surface-high);
       flex-shrink: 0;
+    }
+    .mobile-nav {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 30;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+      background: rgba(14, 14, 20, 0.94);
+      border-top: 1px solid var(--border);
+    }
+    .mobile-nav-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      min-height: 44px;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      text-decoration: none;
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .mobile-nav-item.is-active { color: var(--primary); }
+    ${opts.appUser ? `@media (max-width: 759px) { body { padding-bottom: calc(84px + env(safe-area-inset-bottom)); } }` : ""}
+    @media (min-width: 760px) {
+      .spotlight-card { padding: 28px; }
+      .mobile-nav { display: none; }
     }
   `;
 
@@ -759,7 +908,7 @@ export function renderHomePage(opts: {
   ${pwaHead("Watch-Out | Nonton Bareng Google Drive")}
   <style>${BASE_CSS}${homeCss}</style>
 </head>
-<body>
+<body id="top">
   ${headerShell(headerRight)}
   <main class="wrap">${content}</main>
   <script>
@@ -795,7 +944,7 @@ export function renderErrorPage(title: string, message: string, status = 403): R
 <body>
   ${headerShell()}
   <main class="wrap">
-    <section class="card hero-card" style="max-width:520px; text-align:center;">
+    <section class="card" style="max-width:520px; margin:40px auto 0; text-align:center; animation: stageIn 400ms var(--ease) both;">
       <h1 style="font-size: clamp(22px, 4vw, 28px);">${escHtml(title)}</h1>
       <p class="muted" style="margin: 10px 0 18px;">${escHtml(message)}</p>
       <a class="btn btn-primary" href="/">Kembali ke Beranda</a>
@@ -828,7 +977,7 @@ export function renderRoomPage(opts: {
     (opts.inviteKey ? `?key=${encodeURIComponent(opts.inviteKey)}` : "");
 
   const headerRight = `
-    ${opts.inviteUrl ? `<button id="copy-btn" class="btn btn-primary" type="button">Salin Link Room</button>` : ""}
+    ${opts.inviteUrl ? `<button id="copy-btn" class="btn btn-primary" type="button">Salin Link</button>` : ""}
     ${opts.isCreator ? `<button id="close-room-btn" class="btn btn-danger" type="button">Tutup Room</button>` : ""}
   `;
 
@@ -847,27 +996,51 @@ export function renderRoomPage(opts: {
       gap: 16px;
       align-items: start;
     }
-    .room-main { display: grid; gap: 16px; min-width: 0; animation: stageIn 420ms var(--ease); }
+    .room-main { display: grid; gap: 14px; min-width: 0; animation: stageIn 420ms var(--ease); }
     body.fs-lock .room-main { animation: none; transform: none; }
     .room-rail {
       display: grid;
       grid-template-columns: minmax(0, 1fr);
-      gap: 16px;
+      gap: 14px;
       min-width: 0;
       animation: stageIn 460ms var(--ease) 70ms backwards;
     }
-    @media (min-width: 680px) and (max-width: 1079px) {
-      .room-rail { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .rail-tabs {
+      display: flex;
+      gap: 16px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 4px;
+    }
+    .rail-tab {
+      min-height: 44px;
+      padding: 8px 4px;
+      border: 0;
+      border-bottom: 2px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      transition: color 200ms var(--ease), border-color 200ms var(--ease);
+    }
+    .rail-tab[aria-selected="true"] {
+      color: var(--text);
+      border-bottom-color: var(--primary);
+    }
+    @media (max-width: 1079px) {
+      .rail-panel[hidden] { display: none; }
     }
     @media (min-width: 1080px) {
       .room-layout { grid-template-columns: minmax(0, 1fr) 360px; }
+      .rail-tabs { display: none; }
+      .rail-panel[hidden] { display: block; }
     }
     .player-shell {
       position: relative;
       background: #000000;
-      border-radius: 14px;
+      border-radius: 16px;
       overflow: hidden;
-      border: 1px solid #35191D;
+      border: 1px solid #3A1D26;
       box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
     }
     video {
@@ -950,8 +1123,8 @@ export function renderRoomPage(opts: {
     }
     .fs-ctrl-btn:hover:not(:disabled) { background: rgba(24, 24, 32, 0.92); border-color: #FFFFFF; }
     .fs-ctrl-btn[aria-expanded="true"] {
-      background: var(--accent);
-      border-color: var(--accent);
+      background: var(--primary);
+      border-color: var(--primary);
     }
     .fs-chat-drawer {
       display: none;
@@ -967,7 +1140,7 @@ export function renderRoomPage(opts: {
       flex-direction: column;
       gap: 10px;
       padding: 12px;
-      border-radius: 14px;
+      border-radius: 16px;
       background: rgba(12, 12, 16, 0.72);
       backdrop-filter: blur(10px);
       border: 1px solid rgba(255, 255, 255, 0.24);
@@ -1001,7 +1174,7 @@ export function renderRoomPage(opts: {
       align-items: center;
       justify-content: center;
       padding: 16px;
-      background: rgba(7, 7, 9, 0.82);
+      background: rgba(9, 9, 13, 0.84);
     }
     .viewer-list { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 8px; }
     .viewer-item {
@@ -1009,9 +1182,9 @@ export function renderRoomPage(opts: {
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 8px 10px;
-      border-radius: 8px;
-      background: #0D0D11;
+      padding: 8px 12px;
+      border-radius: 10px;
+      background: var(--surface-low);
       border: 1px solid var(--border);
       font-size: 14px;
     }
@@ -1019,27 +1192,36 @@ export function renderRoomPage(opts: {
       width: 8px;
       height: 8px;
       border-radius: 50%;
-      background: var(--ok);
+      background: var(--tertiary);
       display: inline-block;
       flex-shrink: 0;
     }
     .chat-list {
-      height: 240px;
+      height: 250px;
       overflow-y: auto;
       display: grid;
       align-content: start;
-      gap: 10px;
+      gap: 8px;
       margin: 12px 0;
-      padding: 12px;
-      border-radius: 10px;
-      background: #0B0B0E;
+      padding: 10px;
+      border-radius: 12px;
+      background: var(--surface-low);
       border: 1px solid var(--border);
     }
-    .chat-msg { font-size: 14px; word-break: break-word; }
+    .chat-msg {
+      font-size: 14px;
+      word-break: break-word;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: var(--surface-high);
+    }
+    .fs-chat-drawer .chat-msg {
+      background: rgba(255, 255, 255, 0.08);
+    }
     .chat-msg.is-live { animation: msgIn 240ms var(--ease) both; }
-    .chat-meta { font-size: 12px; color: var(--muted); display: flex; gap: 8px; align-items: baseline; }
-    .chat-sender { font-weight: 600; color: #FCA5A5; }
-    .chat-sender.me { color: #86EFAC; }
+    .chat-meta { font-size: 11px; color: var(--muted); display: flex; gap: 8px; align-items: baseline; }
+    .chat-sender { font-weight: 700; color: var(--rose); }
+    .chat-sender.me { color: var(--tertiary); }
   `;
 
   return `<!doctype html>
@@ -1053,8 +1235,11 @@ export function renderRoomPage(opts: {
   <main class="wrap">
     <div class="room-head">
       <div style="min-width:0;">
-        <span class="tag tag-crimson">Room Privat</span>
-        <h1 style="margin-top:8px; font-size: clamp(20px, 3vw, 26px); overflow-wrap:anywhere;">${escHtml(opts.fileName)}</h1>
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          <span class="tag tag-crimson mono">ROOM PRIVAT</span>
+          <span id="viewer-pill" class="tag tag-mint mono">0 PENONTON</span>
+        </div>
+        <h1 style="margin-top:8px; font-size: clamp(20px, 3vw, 28px); overflow-wrap:anywhere;">${escHtml(opts.fileName)}</h1>
       </div>
     </div>
 
@@ -1095,7 +1280,7 @@ export function renderRoomPage(opts: {
             </div>
             <form id="fs-chat-form" style="display:flex; gap:8px;">
               <label class="sr-only" for="fs-chat-input">Balas chat</label>
-              <input id="fs-chat-input" class="input" type="text" enterkeyhint="send" maxlength="500" placeholder="Balas chat..." autocomplete="off" style="background: rgba(7, 7, 9, 0.76); flex: 1 1 auto;" />
+              <input id="fs-chat-input" class="input" type="text" enterkeyhint="send" maxlength="500" placeholder="Balas chat..." autocomplete="off" style="background: rgba(9, 9, 13, 0.78); flex: 1 1 auto;" />
               <button class="btn btn-primary" type="submit">Kirim</button>
             </form>
           </section>
@@ -1108,7 +1293,7 @@ export function renderRoomPage(opts: {
         <section class="card" aria-labelledby="sync-heading">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
             <div>
-              <h2 id="sync-heading" style="font-size:13px; color:var(--muted); font-weight:600;">Status Sinkronisasi</h2>
+              <h2 id="sync-heading" class="mono" style="font-size:12px; color:var(--muted); font-weight:600;">STATUS SINKRONISASI</h2>
               <div id="sync-status" style="font-weight:600; margin-top:4px;" aria-live="polite">Menghubungkan ke room...</div>
             </div>
             <button id="resync-btn" class="btn" type="button">Sinkronkan Ulang</button>
@@ -1120,7 +1305,12 @@ export function renderRoomPage(opts: {
       </div>
 
       <aside class="room-rail" aria-label="Chat dan daftar penonton">
-        <section class="card" aria-labelledby="chat-heading">
+        <div class="rail-tabs" role="tablist">
+          <button id="tab-chat" class="rail-tab" type="button" role="tab" aria-selected="true" aria-controls="panel-chat">Chat Room</button>
+          <button id="tab-viewers" class="rail-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-viewers">Penonton (<span id="viewer-tab-count">0</span>)</button>
+        </div>
+
+        <section id="panel-chat" class="card rail-panel" role="tabpanel" aria-labelledby="chat-heading">
           <h2 id="chat-heading" style="font-size:16px;">Chat Room</h2>
           <div id="chat-list" class="chat-list">
             <div id="chat-empty" class="muted">Belum ada pesan. Mulai obrolan di sini.</div>
@@ -1132,14 +1322,14 @@ export function renderRoomPage(opts: {
           </form>
         </section>
 
-        <section class="card" aria-labelledby="viewers-heading">
+        <section id="panel-viewers" class="card rail-panel" role="tabpanel" aria-labelledby="viewers-heading" hidden>
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
             <h2 id="viewers-heading" style="font-size:16px;">Penonton</h2>
-            <span id="viewer-count" class="tag">0 online</span>
+            <span id="viewer-count" class="tag mono">0 online</span>
           </div>
           <div style="display:flex; gap:8px; margin-top:12px;">
             <label class="sr-only" for="name-input">Nama tampilan Anda</label>
-            <input id="name-input" class="input" type="text" maxlength="24" placeholder="Nama Anda" style="flex:1 1 auto;" />
+            <input id="name-input" class="input" type="text" enterkeyhint="done" maxlength="24" placeholder="Nama Anda" style="flex:1 1 auto;" />
             <button id="name-btn" class="btn" type="button">Ubah</button>
           </div>
           <ul id="viewer-list" class="viewer-list"></ul>
@@ -1165,7 +1355,13 @@ export function renderRoomPage(opts: {
     const fsChatInput = document.getElementById("fs-chat-input");
     const statusEl = document.getElementById("sync-status");
     const viewerCountEl = document.getElementById("viewer-count");
+    const viewerPillEl = document.getElementById("viewer-pill");
+    const viewerTabCountEl = document.getElementById("viewer-tab-count");
     const viewerListEl = document.getElementById("viewer-list");
+    const tabChat = document.getElementById("tab-chat");
+    const tabViewers = document.getElementById("tab-viewers");
+    const panelChat = document.getElementById("panel-chat");
+    const panelViewers = document.getElementById("panel-viewers");
     const gateEl = document.getElementById("autoplay-gate");
     const unlockBtn = document.getElementById("unlock-btn");
     const copyBtn = document.getElementById("copy-btn");
@@ -1189,6 +1385,16 @@ export function renderRoomPage(opts: {
     let pendingState = null;
     let fsFallback = false;
     let fsUnread = 0;
+
+    function selectRailTab(which) {
+      const showChat = which === "chat";
+      tabChat.setAttribute("aria-selected", String(showChat));
+      tabViewers.setAttribute("aria-selected", String(!showChat));
+      panelChat.hidden = !showChat;
+      panelViewers.hidden = showChat;
+    }
+    tabChat.addEventListener("click", () => selectRailTab("chat"));
+    tabViewers.addEventListener("click", () => selectRailTab("viewers"));
 
     function fmtTime(sec) {
       const s = Math.max(0, Math.floor(sec || 0));
@@ -1412,6 +1618,7 @@ export function renderRoomPage(opts: {
       sender.className = "chat-sender" + (isMe ? " me" : "");
       sender.textContent = m.sender + (isMe ? " (Anda)" : "");
       const time = document.createElement("span");
+      time.className = "mono";
       time.textContent = new Date(m.sentAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
       const body = document.createElement("div");
       body.textContent = m.text;
@@ -1434,8 +1641,8 @@ export function renderRoomPage(opts: {
       copyBtn.addEventListener("click", async () => {
         try {
           await navigator.clipboard.writeText(CFG.inviteUrl);
-          copyBtn.textContent = "Link Tersalin!";
-          setTimeout(() => { copyBtn.textContent = "Salin Link Room"; }, 1800);
+          copyBtn.textContent = "Tersalin!";
+          setTimeout(() => { copyBtn.textContent = "Salin Link"; }, 1800);
         } catch {
           prompt("Salin link room privat ini:", CFG.inviteUrl);
         }
@@ -1452,6 +1659,8 @@ export function renderRoomPage(opts: {
 
     function renderViewers(viewers) {
       viewerCountEl.textContent = viewers.length + " online";
+      viewerPillEl.textContent = viewers.length + " PENONTON";
+      viewerTabCountEl.textContent = String(viewers.length);
       viewerListEl.textContent = "";
       for (const v of viewers) {
         const li = document.createElement("li");
@@ -1468,8 +1677,8 @@ export function renderRoomPage(opts: {
         li.appendChild(left);
         if (v.isCreator) {
           const host = document.createElement("span");
-          host.className = "tag tag-crimson";
-          host.textContent = "Host";
+          host.className = "tag tag-crimson mono";
+          host.textContent = "HOST";
           li.appendChild(host);
         }
         viewerListEl.appendChild(li);
