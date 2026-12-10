@@ -34,23 +34,81 @@ const SW_REGISTER_SCRIPT = `
   }
 `;
 
+const APP_LOADER_HTML = `
+  <div id="app-loader" class="app-loader" aria-live="polite" aria-label="Memuat Watch-Out">
+    <div class="loader-aura" aria-hidden="true"></div>
+    <div class="loader-stage">
+      <div class="loader-lens liquid-glass">
+        <img src="/logo.png" alt="" width="54" height="54" fetchpriority="high" />
+        <span class="loader-sheen" aria-hidden="true"></span>
+      </div>
+      <div class="loader-meta">
+        <span class="loader-brand">Watch-Out</span>
+        <span id="loader-text" class="loader-sub">Menyiapkan ruang nonton...</span>
+      </div>
+      <div class="loader-track" aria-hidden="true"><span class="loader-bar"></span></div>
+    </div>
+  </div>
+`;
+
+const APP_LOADER_SCRIPT = `
+  (function () {
+    const loader = document.getElementById("app-loader");
+    const loaderText = document.getElementById("loader-text");
+    const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const t0 = performance.now();
+    let hidden = false;
+
+    function hideLoader(immediate) {
+      if (!loader || hidden) return;
+      hidden = true;
+      const elapsed = performance.now() - t0;
+      const wait = immediate || reduced ? 0 : Math.max(0, 480 - elapsed);
+      setTimeout(() => {
+        loader.classList.add("is-hidden");
+        setTimeout(() => { loader.style.display = "none"; }, reduced ? 0 : 460);
+      }, wait);
+    }
+
+    window.__woShowLoader = function (msg) {
+      if (!loader) return;
+      hidden = false;
+      if (loaderText && msg) loaderText.textContent = msg;
+      loader.style.display = "grid";
+      void loader.offsetWidth;
+      loader.classList.remove("is-hidden");
+    };
+
+    if (document.readyState === "complete") {
+      hideLoader(false);
+    } else {
+      window.addEventListener("load", () => hideLoader(false), { once: true });
+      setTimeout(() => hideLoader(false), 1200);
+    }
+    window.addEventListener("pageshow", (e) => {
+      if (e.persisted) hideLoader(true);
+    });
+  })();
+`;
+
 const BASE_CSS = `
   :root {
-    --bg: #09090D;
-    --surface-low: #121218;
-    --surface: #14141B;
-    --surface-high: #1E1E28;
-    --surface-btn: #27272E;
-    --border: #2C2C38;
-    --border-strong: #5E6273;
-    --text: #F4F4F5;
-    --muted: #A1A1AA;
-    --primary: #E11D48;
-    --primary-hover: #BE123C;
-    --primary-container: #881337;
-    --tertiary: #6EE7B7;
-    --rose: #FDA4AF;
+    --bg: #050507;
+    --surface-low: #0D0D12;
+    --surface: #13131A;
+    --surface-high: #1B1B24;
+    --surface-btn: #23232D;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.22);
+    --text: #F4F4F6;
+    --muted: #B4B6C2;
+    --primary: #D91632;
+    --primary-hover: #B91029;
+    --primary-container: #5C0A18;
+    --tertiary: #4ADE80;
+    --rose: #FCA5A5;
     --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --spring: cubic-bezier(0.34, 1.4, 0.64, 1);
   }
   *, *::before, *::after { box-sizing: border-box; }
   html {
@@ -58,17 +116,18 @@ const BASE_CSS = `
     color: var(--text);
     font-family: "Manrope", "SF Pro Display", system-ui, sans-serif;
     -webkit-text-size-adjust: 100%;
+    scroll-behavior: smooth;
   }
   body {
     margin: 0;
     min-height: 100dvh;
     background:
-      radial-gradient(ellipse 90% 340px at 50% 0%, rgba(225, 29, 72, 0.24) 0%, rgba(136, 19, 55, 0.1) 52%, rgba(9, 9, 13, 0) 100%),
+      radial-gradient(ellipse 95% 420px at 50% -40px, rgba(164, 16, 40, 0.48) 0%, rgba(74, 8, 22, 0.24) 44%, rgba(5, 5, 7, 0) 78%),
       var(--bg);
     color: var(--text);
     line-height: 1.5;
     font-size: 16px;
-    padding-bottom: max(24px, env(safe-area-inset-bottom));
+    padding-bottom: max(28px, env(safe-area-inset-bottom));
   }
   a[href], button:not(:disabled), [role="button"], label[for] { cursor: pointer; }
   button:disabled { cursor: not-allowed; opacity: 0.6; }
@@ -85,20 +144,129 @@ const BASE_CSS = `
     white-space: nowrap;
     border: 0;
   }
+  .liquid-glass {
+    background: linear-gradient(155deg, rgba(38, 24, 30, 0.68) 0%, rgba(15, 15, 20, 0.82) 100%);
+    backdrop-filter: blur(24px) saturate(165%);
+    -webkit-backdrop-filter: blur(24px) saturate(165%);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.22),
+      0 20px 50px rgba(0, 0, 0, 0.56);
+  }
+  @keyframes loaderAura {
+    0% { opacity: 0.45; transform: translate(-50%, -50%) scale(0.84); }
+    50% { opacity: 0.9; transform: translate(-50%, -50%) scale(1.06); }
+    100% { opacity: 0.45; transform: translate(-50%, -50%) scale(0.84); }
+  }
+  @keyframes loaderSheen {
+    0% { transform: translateX(-140%) skewX(-20deg); }
+    100% { transform: translateX(220%) skewX(-20deg); }
+  }
+  @keyframes loaderFlow {
+    0% { transform: translateX(-60%) scaleX(0.45); }
+    50% { transform: translateX(35%) scaleX(0.85); }
+    100% { transform: translateX(130%) scaleX(0.45); }
+  }
+  @keyframes loaderSettle {
+    from { opacity: 0; transform: translateY(14px) scale(0.92); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  .app-loader {
+    position: fixed;
+    inset: 0;
+    z-index: 200;
+    display: grid;
+    place-items: center;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    transition: opacity 420ms var(--ease), transform 520ms var(--ease), visibility 420ms var(--ease);
+  }
+  .app-loader.is-hidden {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: scale(1.045);
+  }
+  .loader-aura {
+    position: absolute;
+    top: 46%;
+    left: 50%;
+    width: 280px;
+    height: 280px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(217, 22, 50, 0.36) 0%, rgba(92, 10, 24, 0.14) 50%, rgba(5, 5, 8, 0) 74%);
+    filter: blur(14px);
+    pointer-events: none;
+    animation: loaderAura 2.6s var(--ease) infinite;
+  }
+  .loader-stage {
+    position: relative;
+    display: grid;
+    justify-items: center;
+    gap: 14px;
+    animation: loaderSettle 520ms var(--spring) both;
+  }
+  .loader-lens {
+    position: relative;
+    overflow: hidden;
+    width: 84px;
+    height: 84px;
+    border-radius: 24px;
+    display: grid;
+    place-items: center;
+    background: linear-gradient(155deg, rgba(255, 255, 255, 0.16) 0%, rgba(28, 18, 22, 0.72) 100%);
+  }
+  .loader-lens img {
+    width: 54px;
+    height: 54px;
+    border-radius: 14px;
+    background: #FFFFFF;
+    padding: 3px;
+    object-fit: cover;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  }
+  .loader-sheen {
+    position: absolute;
+    inset: 0;
+    width: 55%;
+    background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.32) 50%, transparent 100%);
+    animation: loaderSheen 1.5s var(--ease) infinite;
+  }
+  .loader-meta { display: grid; justify-items: center; gap: 2px; text-align: center; }
+  .loader-brand { font-size: 17px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #FFFFFF; }
+  .loader-sub { font-size: 13px; color: var(--muted); }
+  .loader-track {
+    position: relative;
+    overflow: hidden;
+    width: 140px;
+    height: 3px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.12);
+  }
+  .loader-bar {
+    position: absolute;
+    inset: 0;
+    width: 60%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #FB7185 0%, #D91632 55%, #881337 100%);
+    animation: loaderFlow 1.25s var(--ease) infinite;
+  }
   .app-header {
     position: sticky;
     top: 0;
     z-index: 20;
     padding-top: env(safe-area-inset-top);
-    background: rgba(9, 9, 13, 0.86);
-    backdrop-filter: blur(12px);
-    border-bottom: 1px solid var(--border);
+    background: rgba(5, 5, 7, 0.52);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   }
   .header-inner {
     max-width: 1240px;
     margin: 0 auto;
     padding: 10px max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
-    min-height: 56px;
+    min-height: 58px;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -113,21 +281,21 @@ const BASE_CSS = `
     color: var(--text);
     font-weight: 700;
     font-size: 16px;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
     min-height: 44px;
   }
   .brand-mark {
-    width: 32px;
-    height: 32px;
-    border-radius: 9px;
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
     background: #FFFFFF;
     overflow: hidden;
     display: grid;
     place-items: center;
     flex-shrink: 0;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
-    transition: transform 240ms var(--ease);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+    transition: transform 240ms var(--spring);
   }
   .brand-mark img {
     width: 100%;
@@ -136,24 +304,33 @@ const BASE_CSS = `
     transform: scale(1.18);
     display: block;
   }
-  .brand:hover .brand-mark { transform: scale(1.06); }
+  .brand:hover .brand-mark { transform: scale(1.07); }
+  .header-capsule {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+  }
   .avatar-badge {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 36px;
-    height: 36px;
+    width: 34px;
+    height: 34px;
     border-radius: 999px;
-    background: var(--primary);
+    background: linear-gradient(135deg, #F4243D 0%, #881337 100%);
     color: #FFFFFF;
-    font-size: 13px;
+    font-size: 12px;
     font-weight: 700;
     letter-spacing: 0.03em;
   }
   .wrap {
     max-width: 1240px;
     margin: 0 auto;
-    padding: 18px max(16px, env(safe-area-inset-right)) 20px max(16px, env(safe-area-inset-left));
+    padding: 18px max(16px, env(safe-area-inset-right)) 24px max(16px, env(safe-area-inset-left));
   }
   h1, h2 { text-wrap: balance; margin: 0; }
   p { text-wrap: pretty; }
@@ -162,7 +339,7 @@ const BASE_CSS = `
     to { opacity: 1; }
   }
   @keyframes stageIn {
-    from { opacity: 0; transform: translateY(12px); }
+    from { opacity: 0; transform: translateY(14px); }
     to { opacity: 1; transform: translateY(0); }
   }
   @keyframes msgIn {
@@ -172,7 +349,7 @@ const BASE_CSS = `
   .card {
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 16px;
+    border-radius: 22px;
     padding: 18px;
     min-width: 0;
   }
@@ -192,19 +369,19 @@ const BASE_CSS = `
     font-size: 14px;
     font-weight: 600;
     text-decoration: none;
-    transition: background-color 220ms var(--ease), border-color 220ms var(--ease), transform 220ms var(--ease);
+    transition: background-color 220ms var(--ease), border-color 220ms var(--ease), transform 220ms var(--spring);
   }
-  .btn:hover:not(:disabled) { background: #32323B; border-color: #82879B; }
-  .btn:active:not(:disabled) { transform: scale(0.98); }
+  .btn:hover:not(:disabled) { background: #2E2E3A; border-color: rgba(255, 255, 255, 0.36); }
+  .btn:active:not(:disabled) { transform: scale(0.97); }
   .btn-primary {
-    background: var(--primary);
-    border-color: var(--primary);
+    background: linear-gradient(135deg, #F4243D 0%, var(--primary) 65%, var(--primary-hover) 100%);
+    border-color: rgba(255, 255, 255, 0.16);
     color: #FFFFFF;
-    box-shadow: 0 8px 24px rgba(225, 29, 72, 0.28);
+    box-shadow: 0 8px 24px rgba(217, 22, 50, 0.32);
   }
   .btn-primary:hover:not(:disabled) {
-    background: var(--primary-hover);
-    border-color: var(--primary-hover);
+    background: linear-gradient(135deg, #E11D48 0%, var(--primary-hover) 100%);
+    border-color: rgba(255, 255, 255, 0.28);
   }
   .btn-icon {
     width: 44px;
@@ -212,28 +389,29 @@ const BASE_CSS = `
     border-radius: 999px;
   }
   .btn-danger {
-    background: rgba(225, 29, 72, 0.14);
+    background: rgba(217, 22, 50, 0.16);
     border-color: #BE123C;
     color: #FECDD3;
   }
   .btn-danger:hover:not(:disabled) {
-    background: rgba(225, 29, 72, 0.28);
+    background: rgba(217, 22, 50, 0.3);
     border-color: #FB7185;
   }
   .input {
     width: 100%;
-    min-height: 44px;
+    min-height: 46px;
     padding: 10px 14px;
-    border-radius: 12px;
+    border-radius: 14px;
     border: 1px solid var(--border-strong);
-    background: var(--surface-low);
+    background: rgba(11, 11, 16, 0.85);
     color: var(--text);
     font-family: inherit;
     font-size: 16px;
-    transition: border-color 220ms var(--ease), background-color 220ms var(--ease);
+    transition: border-color 220ms var(--ease), box-shadow 220ms var(--ease);
   }
   .input::placeholder { color: #8E94A4; }
-  .input:hover { border-color: #82879B; }
+  .input:hover { border-color: rgba(255, 255, 255, 0.34); }
+  .input:focus { border-color: #FB7185; box-shadow: 0 0 0 3px rgba(217, 22, 50, 0.2); outline: none; }
   .muted { color: var(--muted); font-size: 14px; }
   .label { display: block; font-size: 14px; font-weight: 600; margin-bottom: 6px; color: var(--text); }
   .tag {
@@ -250,19 +428,19 @@ const BASE_CSS = `
     color: var(--text);
   }
   .tag-crimson {
-    background: rgba(225, 29, 72, 0.18);
-    border-color: rgba(225, 29, 72, 0.5);
+    background: rgba(217, 22, 50, 0.2);
+    border-color: rgba(244, 63, 94, 0.48);
     color: #FECDD3;
   }
   .tag-mint {
-    background: rgba(6, 78, 59, 0.45);
-    border-color: rgba(110, 231, 183, 0.45);
+    background: rgba(6, 78, 59, 0.5);
+    border-color: rgba(74, 222, 128, 0.45);
     color: var(--tertiary);
   }
   .error-box {
     color: #FECACA;
-    background: rgba(153, 27, 27, 0.26);
-    border: 1px solid rgba(248, 113, 113, 0.5);
+    background: rgba(153, 27, 27, 0.3);
+    border: 1px solid rgba(248, 113, 113, 0.52);
     border-radius: 12px;
     padding: 10px 12px;
     font-size: 14px;
@@ -440,7 +618,7 @@ function headerShell(rightHtml = ""): string {
         </span>
         <span>Watch-Out</span>
       </a>
-      ${rightHtml ? `<div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">${rightHtml}</div>` : ""}
+      ${rightHtml ? `<div class="header-capsule">${rightHtml}</div>` : ""}
     </div>
   </header>`;
 }
@@ -461,9 +639,9 @@ export function renderHomePage(opts: {
        <button id="install-app-btn" class="btn" type="button" style="display:none;">Pasang</button>
        <span class="avatar-badge" title="${escHtml(opts.appUser)}">${escHtml(initials)}</span>
        <form method="POST" action="/auth/logout" style="margin:0;">
-         <button class="btn" type="submit">Keluar</button>
+         <button class="btn" type="submit" style="min-height:44px; padding:8px 14px; font-size:13px;">Keluar</button>
        </form>`
-    : `<button id="install-app-btn" class="btn" type="button" style="display:none;">Pasang</button>`;
+    : `<button id="install-app-btn" class="btn" type="button" style="display:none; min-height:44px;">Pasang</button>`;
 
   const content = !opts.configured
     ? `
@@ -476,29 +654,46 @@ export function renderHomePage(opts: {
       </section>`
     : !opts.appUser
     ? `
-      <section class="card spotlight-card" style="max-width: 460px; margin: 36px auto 0;">
-        <span class="tag tag-crimson">Nonton Bareng Privat</span>
-        <h1 style="margin-top: 12px; font-size: clamp(24px, 4vw, 30px);">Masuk ke Watch-Out</h1>
-        <p class="muted" style="margin: 8px 0 20px;">
-          Masuk dengan akun aplikasi Anda untuk memilih film dari Google Drive dan membuat room nonton privat.
-        </p>
-        <form id="login-form" style="display:grid; gap:14px;">
-          <div>
-            <label class="label" for="username">Username</label>
-            <input id="username" class="input" type="text" required autocomplete="username" enterkeyhint="next" placeholder="Masukkan username" />
+      <section class="login-shell">
+        <div class="login-hero">
+          <div class="login-logo-aura" aria-hidden="true"></div>
+          <div class="login-logo-badge">
+            <img src="/logo.png" alt="Logo Watch-Out" width="56" height="56" fetchpriority="high" />
           </div>
-          <div>
-            <label class="label" for="password">Password</label>
-            <input id="password" class="input" type="password" required autocomplete="current-password" enterkeyhint="done" placeholder="Masukkan password" />
-          </div>
-          <div id="login-err" class="error-box" role="alert" style="display:none;"></div>
-          <button id="login-btn" class="btn btn-primary" type="submit" style="width:100%;">Masuk</button>
-        </form>
+          <h1 class="login-title">Masuk ke Watch-Out</h1>
+          <p class="muted login-sub">Nonton film Google Drive bersama teman dengan sinkronisasi privat dan chat realtime.</p>
+        </div>
+
+        <div class="login-glass-card liquid-glass">
+          <form id="login-form" style="display:grid; gap:14px;">
+            <div>
+              <label class="label" for="username">Username</label>
+              <input id="username" class="input" type="text" required autocomplete="username" enterkeyhint="next" placeholder="Masukkan username" />
+            </div>
+            <div>
+              <label class="label" for="password">Password</label>
+              <div class="pass-wrap">
+                <input id="password" class="input" type="password" required autocomplete="current-password" enterkeyhint="done" placeholder="Masukkan password" style="padding-right: 78px;" />
+                <button id="toggle-pass" class="pass-toggle" type="button" aria-label="Tampilkan password" aria-pressed="false">Lihat</button>
+              </div>
+            </div>
+            <div id="login-err" class="error-box" role="alert" style="display:none;"></div>
+            <button id="login-btn" class="btn btn-primary" type="submit" style="width:100%; min-height:48px; margin-top:4px;">Masuk</button>
+          </form>
+        </div>
       </section>
       <script>
         const loginForm = document.getElementById("login-form");
         const loginErr = document.getElementById("login-err");
         const loginBtn = document.getElementById("login-btn");
+        const passInput = document.getElementById("password");
+        const togglePass = document.getElementById("toggle-pass");
+        togglePass.addEventListener("click", () => {
+          const nextShow = passInput.type === "password";
+          passInput.type = nextShow ? "text" : "password";
+          togglePass.textContent = nextShow ? "Tutup" : "Lihat";
+          togglePass.setAttribute("aria-pressed", String(nextShow));
+        });
         loginForm.addEventListener("submit", async (e) => {
           e.preventDefault();
           loginErr.style.display = "none";
@@ -510,11 +705,12 @@ export function renderHomePage(opts: {
               headers: { "content-type": "application/json" },
               body: JSON.stringify({
                 username: document.getElementById("username").value,
-                password: document.getElementById("password").value,
+                password: passInput.value,
               }),
             });
             const data = await res.json();
             if (!res.ok) throw new Error(data.error || "Login gagal.");
+            if (window.__woShowLoader) window.__woShowLoader("Membuka beranda...");
             location.href = "/";
           } catch (err) {
             loginErr.textContent = err.message;
@@ -526,36 +722,65 @@ export function renderHomePage(opts: {
       </script>`
     : `
       <div class="dash-stack">
-        <section id="spotlight" class="spotlight-card">
-          <img id="spotlight-bg" class="spotlight-bg" width="1280" height="720" referrerpolicy="no-referrer" alt="" />
-          <div class="spotlight-scrim" aria-hidden="true"></div>
-          <div class="spotlight-body">
-            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-              <span class="tag ${opts.googleUser ? "tag-mint" : "tag-crimson"} mono">
-                ${opts.googleUser ? `DRIVE: ${escHtml(opts.googleUser.name.toUpperCase())}` : "DRIVE BELUM TERHUBUNG"}
-              </span>
-              <span id="spotlight-meta" class="tag mono" style="display:none;"></span>
+        <div class="wallet-hero">
+          <section id="spotlight" class="spotlight-card">
+            <img id="spotlight-bg" class="spotlight-bg" width="1280" height="720" referrerpolicy="no-referrer" alt="" />
+            <div class="spotlight-scrim" aria-hidden="true"></div>
+            <div class="spotlight-body">
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+                <span class="tag ${opts.googleUser ? "tag-mint" : "tag-crimson"} mono">
+                  ${opts.googleUser ? `DRIVE: ${escHtml(opts.googleUser.name.toUpperCase())}` : "DRIVE BELUM TERHUBUNG"}
+                </span>
+                <span id="spotlight-meta" class="tag mono" style="display:none;"></span>
+              </div>
+              <h1 id="spotlight-title" style="margin-top: 14px; font-size: clamp(23px, 4.2vw, 32px);">
+                Siap Nonton Bareng?
+              </h1>
+              <p id="spotlight-desc" class="muted" style="margin: 6px 0 0; max-width: 54ch; color:#E4E4EA;">
+                Pilih film dari Google Drive Anda, lalu bagikan link privatnya ke teman.
+              </p>
             </div>
-            <h1 id="spotlight-title" style="margin-top: 12px; font-size: clamp(24px, 4vw, 34px);">
-              Siap Nonton Bareng?
-            </h1>
-            <p id="spotlight-desc" class="muted" style="margin: 8px 0 18px; max-width: 56ch;">
-              Pilih film langsung dari Google Drive Anda, bagikan link room privat ke teman, dan nikmati pemutaran serta chat tersinkron.
-            </p>
-            <div style="display:flex; gap:10px; flex-wrap:wrap;">
-              <button id="pick-drive-btn" class="btn btn-primary" type="button">
-                <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+          </section>
+
+          <div class="quick-dock liquid-glass" role="toolbar" aria-label="Aksi cepat Watch-Out">
+            <button id="pick-drive-btn" class="quick-action" type="button">
+              <span class="quick-circle is-primary" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 16 16" fill="currentColor">
                   <path d="M4 2.5v11l9-5.5-9-5.5z" />
                 </svg>
-                <span>Pilih Film dari Drive</span>
-              </button>
-              <button id="focus-link-btn" class="btn" type="button">Tempel Link Drive</button>
-            </div>
+              </span>
+              <span>Pilih Film</span>
+            </button>
+            <button id="focus-link-btn" class="quick-action" type="button">
+              <span class="quick-circle" aria-hidden="true">
+                <svg width="19" height="19" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7">
+                  <path d="M6.5 9.5l3-3M5 11a3 3 0 010-4.2l1.6-1.6a3 3 0 014.2 4.2M11 5a3 3 0 010 4.2L9.4 10.8a3 3 0 01-4.2-4.2" />
+                </svg>
+              </span>
+              <span>Link Drive</span>
+            </button>
+            <button id="focus-rooms-btn" class="quick-action" type="button">
+              <span class="quick-circle" aria-hidden="true">
+                <svg width="19" height="19" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7">
+                  <rect x="2" y="3" width="12" height="8.5" rx="2" />
+                  <path d="M5.5 14h5" />
+                </svg>
+              </span>
+              <span>Room Aktif</span>
+            </button>
+            <button id="quick-refresh-btn" class="quick-action" type="button">
+              <span class="quick-circle" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7">
+                  <path d="M13.5 8a5.5 5.5 0 11-1.4-3.7M13.5 2.5v3h-3" />
+                </svg>
+              </span>
+              <span>Segarkan</span>
+            </button>
           </div>
-        </section>
+        </div>
 
-        <section class="card" style="animation: stageIn 460ms var(--ease) 70ms backwards;">
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
+        <section id="rooms-section" class="card rooms-panel" style="animation: stageIn 460ms var(--ease) 70ms backwards;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:14px;">
             <div>
               <h2 style="font-size:18px;">Room Sedang Berjalan</h2>
               <p id="rooms-status" class="muted" style="margin:2px 0 0; font-size:13px;" aria-live="polite">Memuat room aktif...</p>
@@ -591,14 +816,14 @@ export function renderHomePage(opts: {
                 placeholder="https://drive.google.com/file/d/.../view"
                 style="flex: 1 1 260px;"
               />
-              <button id="submit-btn" class="btn" type="submit" style="flex: 0 1 auto;">Buat Room Privat</button>
+              <button id="submit-btn" class="btn btn-primary" type="submit" style="flex: 0 1 auto;">Buat Room Privat</button>
             </div>
             <div id="err" class="error-box" role="alert" style="display:none;"></div>
           </form>
         </section>
       </div>
 
-      <nav class="mobile-nav" aria-label="Navigasi cepat">
+      <nav class="mobile-nav liquid-glass" aria-label="Navigasi cepat">
         <a class="mobile-nav-item is-active" href="#top" id="mnav-home">
           <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
             <path d="M8 1.5L1.5 7v7.5h4.5V10h4v4.5h4.5V7L8 1.5z" />
@@ -610,7 +835,7 @@ export function renderHomePage(opts: {
             <circle cx="7" cy="7" r="4.5" />
             <path d="M10.5 10.5L14 14" />
           </svg>
-          <span>Cari Film</span>
+          <span>Pilih Film</span>
         </button>
         <button class="mobile-nav-item" type="button" id="mnav-link">
           <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
@@ -621,21 +846,6 @@ export function renderHomePage(opts: {
       </nav>
 
       ${DRIVE_MODAL_HTML}
-  <div id="name-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="name-modal-title">
-    <div class="modal-card modal-card-sm">
-      <div>
-        <span class="tag tag-crimson mono">MASUK ROOM</span>
-        <h2 id="name-modal-title" style="font-size:18px; margin-top:8px;">Masukkan Nama Anda</h2>
-        <p class="muted" style="margin:6px 0 0; font-size:13px;">Nama ini tampil di kolom chat dan daftar penonton room.</p>
-      </div>
-      <form id="guest-name-form" style="display:grid; gap:10px;">
-        <label class="sr-only" for="guest-name-input">Nama tampilan</label>
-        <input id="guest-name-input" class="input" type="text" maxlength="24" enterkeyhint="go" placeholder="Masukkan nama Anda..." autocomplete="nickname" required />
-        <div id="guest-name-err" class="error-box" role="alert" style="display:none;"></div>
-        <button class="btn btn-primary" type="submit" style="min-height:44px; width:100%;">Masuk ke Room</button>
-      </form>
-    </div>
-  </div>
 
       <script>
         const HAS_GOOGLE = ${Boolean(opts.googleUser)};
@@ -667,6 +877,9 @@ export function renderHomePage(opts: {
         const roomsStatusEl = document.getElementById("rooms-status");
         const roomsCountEl = document.getElementById("rooms-count");
         const refreshRoomsBtn = document.getElementById("refresh-rooms-btn");
+        const focusRoomsBtn = document.getElementById("focus-rooms-btn");
+        const quickRefreshBtn = document.getElementById("quick-refresh-btn");
+        const roomsSection = document.getElementById("rooms-section");
 
         let nextPageToken = null;
         let activeQuery = "";
@@ -810,6 +1023,7 @@ export function renderHomePage(opts: {
 
         function openDrivePicker() {
           if (!HAS_GOOGLE) {
+            if (window.__woShowLoader) window.__woShowLoader("Menghubungkan Google Drive...");
             location.href = "/auth/google?next=picker";
             return;
           }
@@ -828,6 +1042,10 @@ export function renderHomePage(opts: {
         if (headerSearchBtn) headerSearchBtn.addEventListener("click", openDrivePicker);
         if (mnavPick) mnavPick.addEventListener("click", openDrivePicker);
         focusLinkBtn.addEventListener("click", focusLinkInput);
+        if (focusRoomsBtn && roomsSection) {
+          focusRoomsBtn.addEventListener("click", () => roomsSection.scrollIntoView({ behavior: "smooth", block: "start" }));
+        }
+        if (quickRefreshBtn) quickRefreshBtn.addEventListener("click", () => loadActiveRooms());
         if (mnavLink) mnavLink.addEventListener("click", focusLinkInput);
         closeModalBtn.addEventListener("click", closeModal);
         modal.addEventListener("click", (e) => { if (e.target === modal) closeModal(); });
@@ -883,7 +1101,10 @@ export function renderHomePage(opts: {
               const join = document.createElement("a");
               join.className = "btn btn-primary";
               join.href = r.roomUrl;
-              join.textContent = "Gabung Room";
+              join.textContent = "Gabung";
+              join.addEventListener("click", () => {
+                if (window.__woShowLoader) window.__woShowLoader("Masuk ke room...");
+              });
               row.append(info, join);
               roomsListEl.appendChild(row);
             }
@@ -909,6 +1130,7 @@ export function renderHomePage(opts: {
             });
             const data = await res.json();
             if (!res.ok) throw new Error(data.error || "Gagal membuat room.");
+            if (window.__woShowLoader) window.__woShowLoader("Menyiapkan room privat...");
             location.href = data.roomUrl;
           } catch (err) {
             errEl.textContent = err.message;
@@ -920,16 +1142,92 @@ export function renderHomePage(opts: {
       </script>`;
 
   const homeCss = `
-    .dash-stack { display: grid; gap: 16px; max-width: 920px; margin: 0 auto; }
+    .login-shell {
+      max-width: 430px;
+      margin: clamp(18px, 6vh, 52px) auto 0;
+      display: grid;
+      gap: 20px;
+      animation: stageIn 500ms var(--ease) both;
+    }
+    .login-hero {
+      position: relative;
+      display: grid;
+      justify-items: center;
+      text-align: center;
+      gap: 8px;
+    }
+    .login-logo-aura {
+      position: absolute;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 140px;
+      height: 140px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(217, 22, 50, 0.34) 0%, rgba(217, 22, 50, 0) 72%);
+      filter: blur(12px);
+      pointer-events: none;
+    }
+    .login-logo-badge {
+      position: relative;
+      width: 72px;
+      height: 72px;
+      border-radius: 20px;
+      background: #FFFFFF;
+      padding: 6px;
+      display: grid;
+      place-items: center;
+      box-shadow: 0 16px 38px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.16);
+    }
+    .login-logo-badge img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scale(1.14);
+      display: block;
+    }
+    .login-title {
+      margin-top: 6px;
+      font-size: clamp(26px, 5vw, 34px);
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    .login-sub { margin: 0; max-width: 34ch; font-size: 14px; }
+    .login-glass-card {
+      border-radius: 24px;
+      padding: 22px;
+    }
+    .pass-wrap { position: relative; display: flex; align-items: center; }
+    .pass-toggle {
+      position: absolute;
+      right: 2px;
+      min-height: 44px;
+      min-width: 56px;
+      padding: 0 12px;
+      border: 0;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .pass-toggle:hover { background: rgba(255, 255, 255, 0.16); }
+    .dash-stack { display: grid; gap: 18px; max-width: 920px; margin: 0 auto; }
+    .wallet-hero {
+      position: relative;
+      display: grid;
+      animation: stageIn 440ms var(--ease) both;
+    }
     .spotlight-card {
       position: relative;
       overflow: hidden;
-      border-radius: 18px;
-      border: 1px solid #3A1D26;
-      background: linear-gradient(135deg, rgba(225, 29, 72, 0.22) 0%, rgba(136, 19, 55, 0.1) 46%, var(--surface) 100%);
-      padding: 22px;
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
-      animation: stageIn 440ms var(--ease) both;
+      border-radius: 24px 24px 0 0;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-bottom: 0;
+      background: linear-gradient(145deg, #6B0E20 0%, #3C0915 48%, #1A080E 100%);
+      padding: 22px 22px 26px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
     }
     .spotlight-bg {
       display: none;
@@ -945,10 +1243,54 @@ export function renderHomePage(opts: {
     .spotlight-scrim {
       position: absolute;
       inset: 0;
-      background: linear-gradient(180deg, rgba(9, 9, 13, 0.35) 0%, rgba(18, 18, 24, 0.92) 78%);
+      background: linear-gradient(180deg, rgba(18, 6, 10, 0.2) 0%, rgba(15, 7, 11, 0.78) 92%);
       pointer-events: none;
     }
     .spotlight-body { position: relative; z-index: 1; }
+    .quick-dock {
+      position: relative;
+      z-index: 2;
+      margin-top: -12px;
+      border-radius: 22px;
+      padding: 16px 12px;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .quick-action {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 8px;
+      min-height: 44px;
+      padding: 4px 2px;
+      border: 0;
+      background: transparent;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .quick-circle {
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: #FFFFFF;
+      transition: transform 220ms var(--spring), background-color 220ms var(--ease), border-color 220ms var(--ease);
+    }
+    .quick-circle.is-primary {
+      background: linear-gradient(145deg, #FF2E4D 0%, var(--primary) 75%);
+      border-color: rgba(255, 255, 255, 0.24);
+      box-shadow: 0 8px 22px rgba(217, 22, 50, 0.48);
+    }
+    .quick-action:hover .quick-circle { transform: translateY(-2px); border-color: rgba(255, 255, 255, 0.34); }
+    .quick-action:active .quick-circle { transform: scale(0.94); }
+    .rooms-panel { border-radius: 24px; }
     .rooms-list { display: grid; gap: 10px; }
     .room-card {
       display: flex;
@@ -956,20 +1298,22 @@ export function renderHomePage(opts: {
       align-items: center;
       gap: 12px;
       flex-wrap: wrap;
-      padding: 12px 14px;
-      border-radius: 14px;
+      padding: 13px 14px;
+      border-radius: 16px;
       background: var(--surface-low);
       border: 1px solid var(--border);
+      transition: border-color 220ms var(--ease);
     }
+    .room-card:hover { border-color: rgba(255, 255, 255, 0.18); }
     ${MODAL_CSS}
     .selected-preview {
       display: none;
       align-items: center;
       gap: 12px;
       padding: 10px;
-      border-radius: 12px;
-      border: 1px solid rgba(225, 29, 72, 0.55);
-      background: rgba(225, 29, 72, 0.12);
+      border-radius: 14px;
+      border: 1px solid rgba(217, 22, 50, 0.55);
+      background: rgba(217, 22, 50, 0.14);
       animation: stageIn 280ms var(--ease) both;
     }
     .selected-preview img {
@@ -982,15 +1326,14 @@ export function renderHomePage(opts: {
     }
     .mobile-nav {
       position: fixed;
-      left: 0;
-      right: 0;
-      bottom: 0;
+      left: 14px;
+      right: 14px;
+      bottom: max(12px, env(safe-area-inset-bottom));
       z-index: 30;
       display: grid;
       grid-template-columns: repeat(3, 1fr);
-      padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
-      background: rgba(14, 14, 20, 0.94);
-      border-top: 1px solid var(--border);
+      padding: 6px 8px;
+      border-radius: 999px;
     }
     .mobile-nav-item {
       display: flex;
@@ -1000,6 +1343,7 @@ export function renderHomePage(opts: {
       gap: 3px;
       min-height: 44px;
       border: 0;
+      border-radius: 999px;
       background: transparent;
       color: var(--muted);
       text-decoration: none;
@@ -1007,10 +1351,11 @@ export function renderHomePage(opts: {
       font-size: 11px;
       font-weight: 600;
     }
-    .mobile-nav-item.is-active { color: var(--primary); }
-    ${opts.appUser ? `@media (max-width: 759px) { body { padding-bottom: calc(84px + env(safe-area-inset-bottom)); } }` : ""}
+    .mobile-nav-item.is-active { color: #FFFFFF; background: rgba(217, 22, 50, 0.22); }
+    ${opts.appUser ? `@media (max-width: 759px) { body { padding-bottom: calc(96px + env(safe-area-inset-bottom)); } }` : ""}
     @media (min-width: 760px) {
-      .spotlight-card { padding: 28px; }
+      .spotlight-card { padding: 28px 28px 34px; }
+      .quick-dock { padding: 18px 28px; }
       .mobile-nav { display: none; }
     }
   `;
@@ -1022,10 +1367,12 @@ export function renderHomePage(opts: {
   <style>${BASE_CSS}${homeCss}</style>
 </head>
 <body id="top">
+  ${APP_LOADER_HTML}
   ${headerShell(headerRight)}
   <main class="wrap">${content}</main>
   <script>
     ${SW_REGISTER_SCRIPT}
+    ${APP_LOADER_SCRIPT}
     let installPrompt = null;
     const installBtn = document.getElementById("install-app-btn");
     window.addEventListener("beforeinstallprompt", (e) => {
@@ -1397,6 +1744,7 @@ export function renderRoomPage(opts: {
   <style>${BASE_CSS}${roomCss}</style>
 </head>
 <body>
+  ${APP_LOADER_HTML}
   ${headerShell(headerRight)}
   <main class="wrap">
     <div class="room-head">
@@ -1551,6 +1899,7 @@ export function renderRoomPage(opts: {
 
   <script>
     ${SW_REGISTER_SCRIPT}
+    ${APP_LOADER_SCRIPT}
     const CFG = ${cfg};
     const playerShell = document.getElementById("player-shell");
     const video = document.getElementById("player");

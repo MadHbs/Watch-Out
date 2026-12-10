@@ -537,9 +537,20 @@ Deno.test("PWA manifest, service worker, PNG icons, and mobile standalone tags w
 
   const homeHtml = await (await handler(new Request("http://localhost/"))).text();
   assertStringIncludes(homeHtml, 'src="/logo.png"');
+  assertStringIncludes(homeHtml, 'id="app-loader"');
+  assertStringIncludes(homeHtml, "liquid-glass");
+  assertStringIncludes(homeHtml, 'id="toggle-pass"');
   assertStringIncludes(homeHtml, 'name="apple-mobile-web-app-capable" content="yes"');
   assertStringIncludes(homeHtml, "viewport-fit=cover");
   assertEquals(homeHtml.includes("\u2014"), false);
+
+  const authAppCookie = (await sessions.createAppCookie("Jihan")).split(";")[0];
+  const dashHtml = await (
+    await handler(new Request("http://localhost/", { headers: { cookie: authAppCookie } }))
+  ).text();
+  assertStringIncludes(dashHtml, "quick-dock");
+  assertStringIncludes(dashHtml, 'id="app-loader"');
+  assertEquals(dashHtml.includes("\u2014"), false);
 
   const { session } = await sessions.createSession({
     userId: "host-1",
