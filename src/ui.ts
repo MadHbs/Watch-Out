@@ -1194,9 +1194,21 @@ export function renderRoomPage(opts: {
 
     function sendSync(action) {
       if (isApplyingRemote || !ws || ws.readyState !== WebSocket.OPEN) return;
+      if (video.error || video.readyState === 0) return;
       ws.send(JSON.stringify({ type: "sync", action, time: video.currentTime }));
     }
 
+    video.addEventListener("error", async () => {
+      let detail = "Video gagal dimuat.";
+      try {
+        const res = await fetch(video.currentSrc, { headers: { Range: "bytes=0-1" } });
+        if (!res.ok && res.status !== 206) {
+          const msg = await res.text().catch(() => "");
+          detail = "Video gagal dimuat (HTTP " + res.status + (msg ? ": " + msg : "") + ")";
+        }
+      } catch {}
+      statusEl.textContent = detail;
+    });
     video.addEventListener("loadedmetadata", () => {
       if (pendingState && Math.abs(video.currentTime - pendingState.targetTime) > 0.6) {
         markRemoteApplying();

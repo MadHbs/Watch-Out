@@ -132,7 +132,7 @@ async function deriveAesKey(secret: string): Promise<CryptoKey> {
   return await crypto.subtle.importKey("raw", hash, "AES-GCM", false, ["encrypt", "decrypt"]);
 }
 
-async function encryptJson(payload: unknown, secret: string): Promise<string> {
+export async function encryptJson(payload: unknown, secret: string): Promise<string> {
   const key = await deriveAesKey(secret);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const cipher = await crypto.subtle.encrypt(
@@ -143,7 +143,7 @@ async function encryptJson(payload: unknown, secret: string): Promise<string> {
   return `${toBase64Url(iv)}.${toBase64Url(new Uint8Array(cipher))}`;
 }
 
-async function decryptJson<T>(token: string, secret: string): Promise<T | null> {
+export async function decryptJson<T>(token: string, secret: string): Promise<T | null> {
   const dot = token.indexOf(".");
   if (dot <= 0) return null;
   const iv = fromBase64Url(token.slice(0, dot));

@@ -1,4 +1,4 @@
-import { randomToken, timingSafeEqual, type UserSession } from "./auth.ts";
+import { decryptJson, encryptJson, randomToken, timingSafeEqual, type UserSession } from "./auth.ts";
 import type { DriveFileMeta } from "./drive.ts";
 
 export interface PlaybackState {
@@ -88,6 +88,7 @@ export class RoomStore {
   constructor(
     private redis?: RedisConfig,
     private fetchFn: typeof fetch = fetch,
+    private secret?: string,
   ) {}
 
   private async redisCmd<T = unknown>(args: unknown[]): Promise<T | null> {
@@ -135,8 +136,27 @@ export class RoomStore {
 
   async createRoom(creatorSession: UserSession, file: DriveFileMeta): Promise<Room> {
     const id = randomToken(6);
-    const inviteSecret = randomToken(24);
     const now = Date.now();
+    let inviteSecret = randomToken(24);
+    if (!this.redis && this.secret) {
+      // Stateless AES-GCM token allows any serverless instance to stream video without Redis.
+      const compact = {
+        id,
+        creatorId: creatorSession.userId,
+        creatorName: creatorSession.name,
+        creatorSession: {
+          sid: creatorSession.sid,
+          userId: creatorSession.userId,
+          name: creatorSession.name,
+          accessToken: creatorSession.accessToken,
+          refreshToken: creatorSession.refreshToken,
+          expiresAt: creatorSession.expiresAt,
+        },
+        file,
+        createdAt: now,
+      };
+      inviteSecret = "s1." + await encryptJson(compact, this.secret);
+    }
     const room: Room = {
       id,
       inviteSecret,
@@ -160,9 +180,44 @@ export class RoomStore {
     return room;
   }
 
-  async getRoom(id: string): Promise<Room | undefined> {
+  async getRoom(id: string, inviteKey?: string | null): Promise<Room | undefined> {
     const local = this.rooms.get(id);
-    if (!this.redis) return local;
+    if (!this.redis) {
+      if (local) return local;
+      if (inviteKey?.startsWith("s1.") && this.secret) {
+        const snap = await decryptJson<{
+          id: string;
+          creatorId: string;
+          creatorName: string;
+          creatorSession: Omit<UserSession, "refreshPromise">;
+          file: DriveFileMeta;
+          createdAt: number;
+        }>(inviteKey.slice(3), this.secret);
+        if (snap && snap.id === id) {
+          const room: Room = {
+            id: snap.id,
+            inviteSecret: inviteKey,
+            creatorId: snap.creatorId,
+            creatorName: snap.creatorName,
+            creatorSession: { ...snap.creatorSession },
+            file: snap.file,
+            playback: {
+              playing: false,
+              time: 0,
+              updatedAt: snap.createdAt,
+              actor: snap.creatorName,
+            },
+            messages: [],
+            clients: new Map(),
+            createdAt: snap.createdAt,
+            lastActivityAt: Date.now(),
+          };
+          this.rooms.set(id, room);
+          return room;
+        }
+      }
+      return undefined;
+    }
 
     const raw = await this.redisCmd<string>(["GET", `wo:room:${id}`]);
     if (!raw) {

@@ -121,23 +121,39 @@ export async function listDriveVideos(
   return { files: data.files ?? [], nextPageToken: data.nextPageToken };
 }
 
-/** Streams a Google Drive video with HTTP Range forwarding and 401 retry. */
+const STREAM_CHUNK_BYTES = 2 * 1024 * 1024;
+
+/** Caps open-ended or large Range requests to 2 MB chunks for serverless streaming limits. */
+export function buildBoundedRange(rawRange: string | null): string {
+  if (!rawRange) return `bytes=0-${STREAM_CHUNK_BYTES - 1}`;
+  const m = rawRange.trim().match(/^bytes=(\d+)-(\d*)$/i);
+  if (!m) return rawRange;
+  const start = Number(m[1]);
+  if (!Number.isFinite(start) || start < 0) return rawRange;
+  const maxEnd = start + STREAM_CHUNK_BYTES - 1;
+  if (!m[2]) return `bytes=${start}-${maxEnd}`;
+  const end = Number(m[2]);
+  if (!Number.isFinite(end) || end < start) return rawRange;
+  return end - start + 1 > STREAM_CHUNK_BYTES ? `bytes=${start}-${maxEnd}` : rawRange;
+}
+
+/** Streams a Google Drive video with bounded HTTP Range forwarding and 401 retry. */
 export async function proxyDriveVideo(
   req: Request,
   fileId: string,
   getToken: (forceRefresh?: boolean) => Promise<string | null>,
   fetchFn: typeof fetch = fetch,
 ): Promise<Response> {
-  const range = req.headers.get("range");
+  const upstreamRange = buildBoundedRange(req.headers.get("range"));
   const upstreamUrl =
     `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}` +
     `?alt=media&supportsAllDrives=true`;
 
-  const requestUpstream = async (token: string) => {
-    const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
-    if (range) headers["Range"] = range;
-    return await fetchFn(upstreamUrl, { headers, signal: req.signal });
-  };
+  const requestUpstream = async (token: string) =>
+    await fetchFn(upstreamUrl, {
+      headers: { Authorization: `Bearer ${token}`, Range: upstreamRange },
+      signal: req.signal,
+    });
 
   let token = await getToken(false);
   if (!token) return new Response("Token Google tidak tersedia", { status: 401 });
@@ -151,7 +167,8 @@ export async function proxyDriveVideo(
   }
 
   if (!upstream.ok && upstream.status !== 206) {
-    await upstream.body?.cancel();
+    const errText = await upstream.text().catch(() => "");
+    console.error("Drive video stream error:", upstream.status, errText.slice(0, 300));
     return new Response("Gagal memutar video dari Google Drive", { status: upstream.status });
   }
 

@@ -199,11 +199,11 @@ export function createHandler(deps: AppDeps): (req: Request) => Promise<Response
 
     const roomMatch = pathname.match(/^\/r\/([a-zA-Z0-9_-]+)$/);
     if (req.method === "GET" && roomMatch) {
-      const room = await deps.rooms.getRoom(roomMatch[1]);
+      const key = url.searchParams.get("key");
+      const room = await deps.rooms.getRoom(roomMatch[1], key);
       if (!room) {
         return renderErrorPage("Room Tidak Ditemukan", "Room ini sudah ditutup atau link tidak valid.", 404);
       }
-      const key = url.searchParams.get("key");
       const session = await deps.sessions.getSession(req);
       const access = authorizeRoomAccess(room, key, session);
       if (!access.allowed) {
@@ -235,7 +235,8 @@ export function createHandler(deps: AppDeps): (req: Request) => Promise<Response
     const apiRoomMatch = pathname.match(/^\/api\/rooms\/([a-zA-Z0-9_-]+)(?:\/(video))?$/);
     if (apiRoomMatch) {
       const [, roomId, sub] = apiRoomMatch;
-      const room = await deps.rooms.getRoom(roomId);
+      const key = url.searchParams.get("key");
+      const room = await deps.rooms.getRoom(roomId, key);
       if (!room) return new Response("Room tidak ditemukan", { status: 404 });
 
       const session = await deps.sessions.getSession(req);
@@ -248,7 +249,6 @@ export function createHandler(deps: AppDeps): (req: Request) => Promise<Response
       }
 
       if (req.method === "GET" && sub === "video") {
-        const key = url.searchParams.get("key");
         const access = authorizeRoomAccess(room, key, session);
         if (!access.allowed) {
           return new Response("Akses ditolak: room privat.", { status: 403 });
@@ -264,10 +264,10 @@ export function createHandler(deps: AppDeps): (req: Request) => Promise<Response
 
     if (req.method === "GET" && pathname === "/ws") {
       const roomId = url.searchParams.get("roomId") ?? "";
-      const room = await deps.rooms.getRoom(roomId);
+      const key = url.searchParams.get("key");
+      const room = await deps.rooms.getRoom(roomId, key);
       if (!room) return new Response("Room tidak ditemukan", { status: 404 });
 
-      const key = url.searchParams.get("key");
       const session = await deps.sessions.getSession(req);
       const access = authorizeRoomAccess(room, key, session);
       if (!access.allowed) return new Response("Akses ditolak", { status: 403 });
@@ -306,7 +306,11 @@ if (import.meta.main) {
   const port = Number(Deno.env.get("PORT") ?? 8000);
   const handler = createHandler({
     sessions: new SessionStore(config),
-    rooms: new RoomStore(redisUrl && redisToken ? { url: redisUrl, token: redisToken } : undefined),
+    rooms: new RoomStore(
+      redisUrl && redisToken ? { url: redisUrl, token: redisToken } : undefined,
+      fetch,
+      config.sessionSecret,
+    ),
   });
   Deno.serve({ port }, handler);
 }

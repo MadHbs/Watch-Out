@@ -1,5 +1,5 @@
 import { parseAppUsers, SessionStore } from "../src/auth.ts";
-import { fetchDriveFileMeta, listDriveVideos, parseDriveFileId } from "../src/drive.ts";
+import { buildBoundedRange, fetchDriveFileMeta, listDriveVideos, parseDriveFileId } from "../src/drive.ts";
 import { RoomStore } from "../src/rooms.ts";
 import { createHandler } from "../src/server.ts";
 
@@ -48,6 +48,10 @@ Deno.test("parseDriveFileId handles share URLs, query URLs, raw IDs, and invalid
   );
   assertEquals(parseDriveFileId("https://example.com/video.mp4"), null);
   assertEquals(parseDriveFileId("short"), null);
+  assertEquals(buildBoundedRange(null), "bytes=0-2097151");
+  assertEquals(buildBoundedRange("bytes=0-"), "bytes=0-2097151");
+  assertEquals(buildBoundedRange("bytes=100-500"), "bytes=100-500");
+  assertEquals(buildBoundedRange("bytes=0-99999999"), "bytes=0-2097151");
 });
 
 Deno.test("fetchDriveFileMeta surfaces specific Google Drive API error reasons", async () => {
@@ -488,4 +492,17 @@ Deno.test("stateless session cookie and Redis RoomStore hydrate across serverles
 
   await roomsA.closeRoom(created.id);
   assertEquals(await roomsB.getRoom(created.id), undefined);
+
+  // Without Redis, s1. encrypted room token still hydrates on a separate serverless instance.
+  const statelessA = new RoomStore(undefined, fetch, cfg.sessionSecret);
+  const statelessB = new RoomStore(undefined, fetch, cfg.sessionSecret);
+  const sRoom = await statelessA.createRoom(session, {
+    id: "1aBcDeFgHiJkLmNoPqRsTuVwXyZ",
+    name: "Stateless.mp4",
+    mimeType: "video/mp4",
+  });
+  assertMatch(sRoom.inviteSecret, /^s1\./);
+  const hydratedRoom = await statelessB.getRoom(sRoom.id, sRoom.inviteSecret);
+  assertEquals(hydratedRoom?.file.name, "Stateless.mp4");
+  assertEquals(hydratedRoom?.creatorSession.accessToken, "acc-1");
 });
