@@ -832,13 +832,14 @@ export function renderRoomPage(opts: {
       gap: 16px;
       align-items: start;
     }
-    .room-main { display: grid; gap: 16px; min-width: 0; animation: stageIn 420ms var(--ease) both; }
+    .room-main { display: grid; gap: 16px; min-width: 0; animation: stageIn 420ms var(--ease); }
+    body.fs-lock .room-main { animation: none; transform: none; }
     .room-rail {
       display: grid;
       grid-template-columns: minmax(0, 1fr);
       gap: 16px;
       min-width: 0;
-      animation: stageIn 460ms var(--ease) 70ms both;
+      animation: stageIn 460ms var(--ease) 70ms backwards;
     }
     @media (min-width: 680px) and (max-width: 1079px) {
       .room-rail { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
@@ -873,9 +874,7 @@ export function renderRoomPage(opts: {
     }
     .fs-enter-btn:hover:not(:disabled) { background: rgba(24, 24, 32, 0.92); border-color: #FFFFFF; }
     .player-shell.is-fs .fs-enter-btn { display: none; }
-    .player-shell:fullscreen,
-    .player-shell:-webkit-full-screen,
-    .player-shell.fs-fallback {
+    .player-shell.is-fs {
       position: fixed;
       inset: 0;
       width: 100vw;
@@ -885,11 +884,33 @@ export function renderRoomPage(opts: {
       border: 0;
       box-shadow: none;
     }
+    .player-shell.is-fs.fs-rotated {
+      top: 50%;
+      left: 50%;
+      right: auto;
+      bottom: auto;
+      width: 100dvh;
+      height: 100vw;
+      transform: translate(-50%, -50%) rotate(90deg);
+      transform-origin: center center;
+    }
     .player-shell.is-fs video {
       width: 100%;
       height: 100%;
       max-height: 100dvh;
       object-fit: contain;
+    }
+    .player-shell.is-fs.fs-rotated video { max-height: 100%; }
+    .player-shell.is-fs.fs-rotated .fs-bar {
+      top: 12px;
+      left: max(16px, env(safe-area-inset-top));
+      right: max(16px, env(safe-area-inset-bottom));
+    }
+    .player-shell.is-fs.fs-rotated .fs-chat-drawer {
+      top: 64px;
+      right: max(16px, env(safe-area-inset-bottom));
+      width: min(340px, calc(100dvh - 32px));
+      max-height: calc(100vw - 124px);
     }
     body.fs-lock { overflow: hidden; }
     body.fs-lock .app-header { display: none; }
@@ -1268,30 +1289,36 @@ export function renderRoomPage(opts: {
 
     function syncFsUi() {
       const active = isNativeFs() || fsFallback;
+      const rotated = active && window.innerHeight > window.innerWidth;
       playerShell.classList.toggle("is-fs", active);
       playerShell.classList.toggle("fs-fallback", fsFallback);
+      playerShell.classList.toggle("fs-rotated", rotated);
       document.body.classList.toggle("fs-lock", active);
       if (!active) {
         setFsChatOpen(false);
+        try { screen.orientation?.unlock?.(); } catch {}
       }
     }
 
     async function enterFullscreen() {
+      let enteredNative = false;
       try {
         if (playerShell.requestFullscreen) {
           await playerShell.requestFullscreen();
-          syncFsUi();
-          return;
-        }
-        if (playerShell.webkitRequestFullscreen) {
+          enteredNative = true;
+        } else if (playerShell.webkitRequestFullscreen) {
           playerShell.webkitRequestFullscreen();
-          syncFsUi();
-          return;
+          enteredNative = true;
         }
       } catch {
         // Fallback to full-viewport CSS theater mode on iPhone/unsupported browsers.
       }
-      fsFallback = true;
+      if (enteredNative) {
+        try { await screen.orientation?.lock?.("landscape"); } catch {}
+        fsFallback = false;
+      } else {
+        fsFallback = true;
+      }
       syncFsUi();
     }
 
@@ -1301,6 +1328,7 @@ export function renderRoomPage(opts: {
       } else if (document.webkitFullscreenElement && document.webkitExitFullscreen) {
         document.webkitExitFullscreen();
       }
+      try { screen.orientation?.unlock?.(); } catch {}
       fsFallback = false;
       syncFsUi();
       fsEnterBtn.focus();
@@ -1319,6 +1347,8 @@ export function renderRoomPage(opts: {
     });
     document.addEventListener("fullscreenchange", syncFsUi);
     document.addEventListener("webkitfullscreenchange", syncFsUi);
+    window.addEventListener("resize", syncFsUi);
+    window.addEventListener("orientationchange", syncFsUi);
     document.addEventListener("keydown", (e) => {
       if (e.key !== "Escape") return;
       if (fsChatDrawer.classList.contains("is-open")) {
