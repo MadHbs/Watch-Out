@@ -13,7 +13,7 @@ import {
   proxyDriveVideo,
 } from "./drive.ts";
 import { authorizeRoomAccess, RoomStore } from "./rooms.ts";
-import { renderAppIconPng, SERVICE_WORKER_JS, WEB_MANIFEST } from "./pwa.ts";
+import { APP_LOGO_PNG, renderAppIconPng, SERVICE_WORKER_JS, WEB_MANIFEST } from "./pwa.ts";
 import { renderErrorPage, renderHomePage, renderRoomPage } from "./ui.ts";
 
 export interface AppDeps {
@@ -56,6 +56,12 @@ export function createHandler(deps: AppDeps): (req: Request) => Promise<Response
     if (req.method === "GET" && pathname === "/sw.js") {
       return new Response(SERVICE_WORKER_JS, {
         headers: { "content-type": "application/javascript; charset=utf-8", "cache-control": "no-cache" },
+      });
+    }
+
+    if (req.method === "GET" && pathname === "/logo.png") {
+      return new Response(APP_LOGO_PNG as BodyInit, {
+        headers: { "content-type": "image/png", "cache-control": "public, max-age=86400" },
       });
     }
 

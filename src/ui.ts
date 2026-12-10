@@ -20,7 +20,7 @@ function pwaHead(title: string): string {
   <meta name="apple-mobile-web-app-title" content="Watch-Out" />
   <meta name="theme-color" content="#09090D" />
   <link rel="manifest" href="/manifest.webmanifest" />
-  <link rel="apple-touch-icon" sizes="192x192" href="/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="192x192" href="/apple-touch-icon.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -118,14 +118,23 @@ const BASE_CSS = `
     min-height: 44px;
   }
   .brand-mark {
-    width: 30px;
-    height: 30px;
-    border-radius: 8px;
-    background: linear-gradient(135deg, var(--primary) 0%, var(--primary-container) 100%);
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    background: #FFFFFF;
+    overflow: hidden;
     display: grid;
     place-items: center;
     flex-shrink: 0;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
     transition: transform 240ms var(--ease);
+  }
+  .brand-mark img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transform: scale(1.18);
+    display: block;
   }
   .brand:hover .brand-mark { transform: scale(1.06); }
   .avatar-badge {
@@ -427,9 +436,7 @@ function headerShell(rightHtml = ""): string {
     <div class="header-inner">
       <a class="brand" href="/">
         <span class="brand-mark" aria-hidden="true">
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="#FFFFFF" aria-hidden="true">
-            <path d="M4 2.5v11l9-5.5-9-5.5z" />
-          </svg>
+          <img src="/logo.png" alt="" width="32" height="32" />
         </span>
         <span>Watch-Out</span>
       </a>

@@ -525,7 +525,18 @@ Deno.test("PWA manifest, service worker, PNG icons, and mobile standalone tags w
   assertEquals(iconBytes[2], 78);
   assertEquals(iconBytes[3], 71);
 
+  for (const path of ["/logo.png", "/apple-touch-icon.png", "/icon-512.png"]) {
+    const res = await handler(new Request(`http://localhost${path}`));
+    assertEquals(res.status, 200);
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    assertEquals(bytes[0], 137);
+    assertEquals(bytes[1], 80);
+    assertEquals(bytes[2], 78);
+    assertEquals(bytes[3], 71);
+  }
+
   const homeHtml = await (await handler(new Request("http://localhost/"))).text();
+  assertStringIncludes(homeHtml, 'src="/logo.png"');
   assertStringIncludes(homeHtml, 'name="apple-mobile-web-app-capable" content="yes"');
   assertStringIncludes(homeHtml, "viewport-fit=cover");
   assertEquals(homeHtml.includes("\u2014"), false);
