@@ -1645,14 +1645,14 @@ export function renderRoomPage(opts: {
       flex: 1 1 auto;
       min-height: 96px;
       overflow-y: auto;
-      display: grid;
-      align-content: start;
+      display: flex;
+      flex-direction: column;
       gap: 8px;
       padding-right: 4px;
     }
     .fs-chat-drawer .chat-meta { color: #E5E7EB; }
     .fs-chat-drawer .chat-sender { color: #FECACA; }
-    .fs-chat-drawer .chat-sender.me { color: #BBF7D0; }
+    .fs-chat-drawer .chat-sender.me { color: #FECDD3; }
     .autoplay-gate {
       position: absolute;
       inset: 0;
@@ -1683,45 +1683,137 @@ export function renderRoomPage(opts: {
       flex-shrink: 0;
     }
     .chat-list {
-      height: 250px;
+      height: 270px;
       overflow-y: auto;
-      display: grid;
-      align-content: start;
+      display: flex;
+      flex-direction: column;
       gap: 8px;
       margin: 12px 0;
       padding: 10px;
-      border-radius: 12px;
+      border-radius: 14px;
       background: var(--surface-low);
       border: 1px solid var(--border);
     }
     .chat-msg {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      max-width: 84%;
+      min-width: 110px;
       font-size: 14px;
       word-break: break-word;
-      padding: 8px 10px;
-      border-radius: 10px;
+      padding: 8px 11px;
+      border-radius: 14px;
       background: var(--surface-high);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      transition: outline-color 220ms var(--ease);
     }
-    .fs-chat-drawer .chat-msg {
-      background: rgba(255, 255, 255, 0.08);
+    .chat-msg.is-other {
+      align-self: flex-start;
+      border-bottom-left-radius: 4px;
+    }
+    .chat-msg.is-me {
+      align-self: flex-end;
+      border-bottom-right-radius: 4px;
+      background: linear-gradient(145deg, #7A1024 0%, #520B18 100%);
+      border-color: rgba(244, 63, 94, 0.42);
+      color: #FFFFFF;
+    }
+    .fs-chat-drawer .chat-msg.is-other {
+      background: rgba(24, 24, 34, 0.84);
+    }
+    .fs-chat-drawer .chat-msg.is-me {
+      background: rgba(159, 18, 57, 0.82);
     }
     .chat-msg.is-live { animation: msgIn 240ms var(--ease) both; }
+    .chat-msg.is-flash { outline: 2px solid #FB7185; outline-offset: 1px; }
     .chat-msg.is-system {
+      align-self: center;
+      max-width: 94%;
+      min-width: 0;
+      flex-direction: row;
       background: rgba(110, 231, 183, 0.1);
       border: 1px solid rgba(110, 231, 183, 0.28);
-      display: flex;
-      justify-content: space-between;
+      border-radius: 999px;
+      justify-content: center;
       align-items: center;
       gap: 8px;
-      font-size: 13px;
+      padding: 5px 12px;
+      font-size: 12px;
       color: var(--tertiary);
     }
     .fs-chat-drawer .chat-msg.is-system {
-      background: rgba(6, 78, 59, 0.55);
+      background: rgba(6, 78, 59, 0.62);
       color: #BBF7D0;
     }
-    .chat-meta { font-size: 11px; color: var(--muted); display: flex; gap: 8px; align-items: baseline; }
+    .chat-meta {
+      font-size: 11px;
+      color: var(--muted);
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .chat-meta-left { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
     .chat-sender { font-weight: 700; color: var(--rose); }
-    .chat-sender.me { color: var(--tertiary); }
+    .chat-sender.me { color: #FECDD3; }
+    .chat-reply-btn {
+      border: 0;
+      background: rgba(255, 255, 255, 0.08);
+      color: #F4F4F6;
+      border-radius: 999px;
+      padding: 2px 8px;
+      min-height: 26px;
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 600;
+      flex-shrink: 0;
+    }
+    .chat-reply-btn:hover { background: rgba(255, 255, 255, 0.18); }
+    .chat-quote {
+      width: 100%;
+      text-align: left;
+      padding: 5px 8px;
+      border: 0;
+      border-left: 3px solid #FB7185;
+      border-radius: 6px;
+      background: rgba(0, 0, 0, 0.28);
+      color: #E5E7EB;
+      font-family: inherit;
+      font-size: 12px;
+      display: grid;
+      gap: 1px;
+    }
+    .chat-quote strong { font-size: 11px; color: #FECDD3; }
+    .chat-quote span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .chat-reply-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 10px;
+      margin-bottom: 8px;
+      border-radius: 10px;
+      border-left: 3px solid var(--primary);
+      background: rgba(255, 255, 255, 0.07);
+      font-size: 12px;
+    }
+    .chat-reply-bar-text { min-width: 0; display: grid; gap: 1px; }
+    .chat-reply-bar-text strong { color: #FECDD3; font-size: 11px; }
+    .chat-reply-bar-text span { color: #E5E7EB; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .chat-reply-cancel {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 10px;
+      border: 0;
+      border-radius: 10px;
+      background: transparent;
+      color: #F4F4F6;
+      font-size: 16px;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+    .chat-reply-cancel:hover { background: rgba(255, 255, 255, 0.12); }
     .queue-item {
       display: flex;
       align-items: center;
@@ -1793,6 +1885,13 @@ export function renderRoomPage(opts: {
             <div id="fs-chat-list" class="fs-chat-list">
               <div id="fs-chat-empty" style="color:#E5E7EB; font-size:13px;">Belum ada pesan.</div>
             </div>
+            <div id="fs-chat-reply-bar" class="chat-reply-bar" aria-live="polite">
+              <div class="chat-reply-bar-text">
+                <strong id="fs-reply-sender"></strong>
+                <span id="fs-reply-text"></span>
+              </div>
+              <button id="fs-reply-cancel" class="chat-reply-cancel" type="button" aria-label="Batal balas chat">×</button>
+            </div>
             <form id="fs-chat-form" style="display:flex; gap:8px;">
               <label class="sr-only" for="fs-chat-input">Balas chat</label>
               <input id="fs-chat-input" class="input" type="text" enterkeyhint="send" maxlength="500" placeholder="Balas chat..." autocomplete="off" style="background: rgba(9, 9, 13, 0.78); flex: 1 1 auto;" />
@@ -1839,6 +1938,13 @@ export function renderRoomPage(opts: {
           <h2 id="chat-heading" style="font-size:16px;">Chat Room</h2>
           <div id="chat-list" class="chat-list">
             <div id="chat-empty" class="muted">Belum ada pesan. Mulai obrolan di sini.</div>
+          </div>
+          <div id="chat-reply-bar" class="chat-reply-bar" aria-live="polite">
+            <div class="chat-reply-bar-text">
+              <strong id="chat-reply-sender"></strong>
+              <span id="chat-reply-text"></span>
+            </div>
+            <button id="chat-reply-cancel" class="chat-reply-cancel" type="button" aria-label="Batal balas chat">×</button>
           </div>
           <form id="chat-form" style="display:flex; gap:8px;">
             <label class="sr-only" for="chat-input">Tulis pesan chat</label>
@@ -1955,6 +2061,14 @@ export function renderRoomPage(opts: {
     const chatEmptyEl = document.getElementById("chat-empty");
     const chatForm = document.getElementById("chat-form");
     const chatInput = document.getElementById("chat-input");
+    const chatReplyBar = document.getElementById("chat-reply-bar");
+    const chatReplySender = document.getElementById("chat-reply-sender");
+    const chatReplyText = document.getElementById("chat-reply-text");
+    const chatReplyCancel = document.getElementById("chat-reply-cancel");
+    const fsChatReplyBar = document.getElementById("fs-chat-reply-bar");
+    const fsReplySender = document.getElementById("fs-reply-sender");
+    const fsReplyText = document.getElementById("fs-reply-text");
+    const fsReplyCancel = document.getElementById("fs-reply-cancel");
     const nameModal = document.getElementById("name-modal");
     const guestNameForm = document.getElementById("guest-name-form");
     const guestNameInput = document.getElementById("guest-name-input");
@@ -1966,6 +2080,8 @@ export function renderRoomPage(opts: {
 
     let ws = null;
     let myClientId = null;
+    const myClientIds = new Set();
+    let replyTarget = null;
     let hasInitialized = false;
     let isApplyingRemote = false;
     let applyTimer = null;
@@ -1989,6 +2105,7 @@ export function renderRoomPage(opts: {
           ? video.currentTime
           : (lastPlayback ? lastPlayback.time : 0);
         sessionStorage.setItem(STORAGE_KEY, JSON.stringify({
+          myClientIds: Array.from(myClientIds).slice(-20),
           messages: localMessages.slice(-100),
           playback: {
             playing: !video.paused,
@@ -2268,11 +2385,39 @@ export function renderRoomPage(opts: {
       setTimeout(() => fsChatInput.scrollIntoView({ block: "nearest" }), 180);
     });
 
+    function setReplyTarget(m) {
+      if (!m || m.kind === "system") return;
+      replyTarget = { id: m.id, sender: m.sender, text: m.text.slice(0, 120) };
+      chatReplySender.textContent = "Membalas " + replyTarget.sender;
+      chatReplyText.textContent = replyTarget.text;
+      fsReplySender.textContent = "Membalas " + replyTarget.sender;
+      fsReplyText.textContent = replyTarget.text;
+      chatReplyBar.style.display = "flex";
+      fsChatReplyBar.style.display = "flex";
+      if (playerShell.classList.contains("is-fs") && fsChatDrawer.classList.contains("is-open")) {
+        fsChatInput.focus();
+      } else {
+        chatInput.focus();
+      }
+    }
+
+    function clearReplyTarget() {
+      replyTarget = null;
+      chatReplyBar.style.display = "none";
+      fsChatReplyBar.style.display = "none";
+    }
+
+    chatReplyCancel.addEventListener("click", clearReplyTarget);
+    fsReplyCancel.addEventListener("click", clearReplyTarget);
+
     function sendChatFrom(field) {
       const text = field.value.trim();
       if (!text || !ws || ws.readyState !== WebSocket.OPEN) return;
-      ws.send(JSON.stringify({ type: "chat", text }));
+      const payload = { type: "chat", text };
+      if (replyTarget) payload.replyTo = replyTarget;
+      ws.send(JSON.stringify(payload));
       field.value = "";
+      clearReplyTarget();
     }
 
     function wireChatForm(formEl, field) {
@@ -2282,6 +2427,11 @@ export function renderRoomPage(opts: {
         field.blur();
       });
       field.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && replyTarget) {
+          e.preventDefault();
+          clearReplyTarget();
+          return;
+        }
         if ((e.key === "Enter" || e.keyCode === 13) && !e.shiftKey && !e.isComposing) {
           e.preventDefault();
           sendChatFrom(field);
@@ -2293,9 +2443,21 @@ export function renderRoomPage(opts: {
     wireChatForm(chatForm, chatInput);
     wireChatForm(fsChatForm, fsChatInput);
 
+    function focusQuotedMsg(listEl, msgId) {
+      for (const el of listEl.querySelectorAll(".chat-msg")) {
+        if (el.dataset.msgId === msgId) {
+          el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+          el.classList.add("is-flash");
+          setTimeout(() => el.classList.remove("is-flash"), 900);
+          break;
+        }
+      }
+    }
+
     function appendChatTo(listEl, emptyEl, m, animate) {
       if (emptyEl) emptyEl.style.display = "none";
       const wrap = document.createElement("div");
+      if (m.id) wrap.dataset.msgId = m.id;
       if (m.kind === "system") {
         wrap.className = animate ? "chat-msg is-system is-live" : "chat-msg is-system";
         const body = document.createElement("span");
@@ -2306,20 +2468,47 @@ export function renderRoomPage(opts: {
         time.textContent = new Date(m.sentAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
         wrap.append(body, time);
       } else {
-        wrap.className = animate ? "chat-msg is-live" : "chat-msg";
+        const isMe = m.senderId === myClientId || myClientIds.has(m.senderId);
+        wrap.className = "chat-msg " + (isMe ? "is-me" : "is-other") + (animate ? " is-live" : "");
         const meta = document.createElement("div");
         meta.className = "chat-meta";
+        const metaLeft = document.createElement("div");
+        metaLeft.className = "chat-meta-left";
         const sender = document.createElement("span");
-        const isMe = m.senderId === myClientId;
         sender.className = "chat-sender" + (isMe ? " me" : "");
-        sender.textContent = m.sender + (isMe ? " (Anda)" : "");
+        sender.textContent = isMe ? "Anda" : m.sender;
         const time = document.createElement("span");
         time.className = "mono";
         time.textContent = new Date(m.sentAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        metaLeft.append(sender, time);
+
+        const replyBtn = document.createElement("button");
+        replyBtn.type = "button";
+        replyBtn.className = "chat-reply-btn";
+        replyBtn.textContent = "Balas";
+        replyBtn.setAttribute("aria-label", "Balas pesan dari " + m.sender);
+        replyBtn.addEventListener("click", () => setReplyTarget(m));
+        meta.append(metaLeft, replyBtn);
+        wrap.append(meta);
+
+        if (m.replyTo && m.replyTo.text) {
+          const quoteBtn = document.createElement("button");
+          quoteBtn.type = "button";
+          quoteBtn.className = "chat-quote";
+          const qSender = document.createElement("strong");
+          qSender.textContent = m.replyTo.sender || "Penonton";
+          const qText = document.createElement("span");
+          qText.textContent = m.replyTo.text;
+          quoteBtn.append(qSender, qText);
+          quoteBtn.addEventListener("click", () => {
+            if (m.replyTo && m.replyTo.id) focusQuotedMsg(listEl, m.replyTo.id);
+          });
+          wrap.append(quoteBtn);
+        }
+
         const body = document.createElement("div");
         body.textContent = m.text;
-        meta.append(sender, time);
-        wrap.append(meta, body);
+        wrap.append(body);
       }
       listEl.appendChild(wrap);
       listEl.scrollTop = listEl.scrollHeight;
@@ -2597,6 +2786,11 @@ export function renderRoomPage(opts: {
 
     try {
       const saved = JSON.parse(sessionStorage.getItem(STORAGE_KEY) || "null");
+      if (saved && Array.isArray(saved.myClientIds)) {
+        for (const id of saved.myClientIds) {
+          if (typeof id === "string") myClientIds.add(id);
+        }
+      }
       if (saved && Array.isArray(saved.messages)) {
         for (const m of saved.messages) appendChat(m, false);
       }
@@ -2619,6 +2813,7 @@ export function renderRoomPage(opts: {
         const msg = JSON.parse(event.data);
         if (msg.type === "init") {
           myClientId = msg.clientId;
+          if (myClientId) myClientIds.add(myClientId);
           if (msg.file) {
             activeFileId = msg.file.id;
             roomTitleEl.textContent = msg.file.name;

@@ -371,10 +371,24 @@ Deno.test("WebSocket sync rejects unauthorized upgrade and broadcasts play/pause
 
   sockA.triggerMessage({ type: "chat", text: "Halo semua!" });
   const chatEvtB = sockB.sent.findLast((m) => m.type === "chat") as
-    | { message: { sender: string; text: string } }
+    | { message: { id: string; sender: string; text: string } }
     | undefined;
   assertEquals(chatEvtB?.message.sender, "Andi");
   assertEquals(chatEvtB?.message.text, "Halo semua!");
+
+  sockB.triggerMessage({
+    type: "chat",
+    text: "Siap nonton!",
+    replyTo: { id: chatEvtB!.message.id },
+  });
+  const replyEvtA = sockA.sent.findLast((m) => m.type === "chat") as
+    | { message: { sender: string; text: string; replyTo?: { id: string; sender: string; text: string } } }
+    | undefined;
+  assertEquals(replyEvtA?.message.sender, "Budi");
+  assertEquals(replyEvtA?.message.text, "Siap nonton!");
+  assertEquals(replyEvtA?.message.replyTo?.id, chatEvtB?.message.id);
+  assertEquals(replyEvtA?.message.replyTo?.sender, "Andi");
+  assertEquals(replyEvtA?.message.replyTo?.text, "Halo semua!");
 
   const sockC = new MockSocket();
   rooms.attachClient(room, sockC as unknown as WebSocket, { isCreator: false, requestedName: "Citra" });
@@ -388,11 +402,12 @@ Deno.test("WebSocket sync rejects unauthorized upgrade and broadcasts play/pause
   const initC = sockC.sent.find((m) => m.type === "init") as
     | { messages: Array<{ kind?: string; text: string }> }
     | undefined;
-  assertEquals(initC?.messages.length, 4);
+  assertEquals(initC?.messages.length, 5);
   assertEquals(initC?.messages[0].kind, "system");
   assertEquals(initC?.messages[0].text, "Andi bergabung ke room");
   assertEquals(initC?.messages[2].text, "Halo semua!");
-  assertEquals(initC?.messages[3].text, "Citra bergabung ke room");
+  assertEquals(initC?.messages[3].text, "Siap nonton!");
+  assertEquals(initC?.messages[4].text, "Citra bergabung ke room");
 
   sockC.close();
   const leaveEvtB = sockB.sent.findLast((m) => m.type === "chat") as
@@ -571,6 +586,10 @@ Deno.test("PWA manifest, service worker, PNG icons, and mobile standalone tags w
   assertStringIncludes(roomHtml, 'id="fs-chat-btn"');
   assertStringIncludes(roomHtml, 'id="fs-chat-drawer"');
   assertStringIncludes(roomHtml, 'id="fs-chat-form"');
+  assertStringIncludes(roomHtml, 'id="chat-reply-bar"');
+  assertStringIncludes(roomHtml, 'id="fs-chat-reply-bar"');
+  assertStringIncludes(roomHtml, ".chat-msg.is-me");
+  assertStringIncludes(roomHtml, ".chat-msg.is-other");
   assertStringIncludes(roomHtml, 'id="video-clock"');
   assertStringIncludes(roomHtml, 'id="fs-clock"');
   assertEquals(roomHtml.includes("\u2014"), false);

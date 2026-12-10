@@ -17,6 +17,12 @@ export interface PlaybackState {
   actor: string;
 }
 
+export interface ChatReplyRef {
+  id: string;
+  sender: string;
+  text: string;
+}
+
 export interface ChatMessage {
   id: string;
   senderId: string;
@@ -24,6 +30,7 @@ export interface ChatMessage {
   text: string;
   sentAt: number;
   kind?: "chat" | "system";
+  replyTo?: ChatReplyRef;
 }
 
 export interface RoomClient {
@@ -99,6 +106,23 @@ function sanitizeName(raw: unknown, fallback: string): string {
   if (typeof raw !== "string") return fallback;
   const clean = raw.trim().replace(/\s+/g, " ").slice(0, 24);
   return clean || fallback;
+}
+
+function parseReplyRef(raw: unknown, messages?: ChatMessage[]): ChatReplyRef | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const rec = raw as Record<string, unknown>;
+  if (typeof rec.id !== "string" || !rec.id.trim()) return undefined;
+  const id = rec.id.slice(0, 32);
+  if (messages) {
+    const target = messages.find((m) => m.id === id && m.kind !== "system");
+    if (target) return { id: target.id, sender: target.sender, text: target.text.slice(0, 120) };
+  }
+  if (typeof rec.text !== "string" || !rec.text.trim()) return undefined;
+  return {
+    id,
+    sender: sanitizeName(rec.sender, "Penonton"),
+    text: rec.text.trim().slice(0, 120),
+  };
 }
 
 export class RoomStore {
@@ -700,6 +724,7 @@ export class RoomStore {
               text: item.text.trim().slice(0, 500),
               sentAt: item.sentAt,
               kind: item.kind === "system" ? "system" : undefined,
+              replyTo: parseReplyRef(item.replyTo),
             });
           }
           for (const m of existing) {
@@ -731,12 +756,14 @@ export class RoomStore {
         const text = msg.text.trim().slice(0, 500);
         if (!text) return;
         room.hasActivity = true;
+        const replyTo = parseReplyRef(msg.replyTo, room.messages);
         const chatMsg: ChatMessage = {
           id: randomToken(6),
           senderId: client.id,
           sender: client.name,
           text,
           sentAt: Date.now(),
+          ...(replyTo ? { replyTo } : {}),
         };
         // shortcut: in-memory last 100 messages per room, persist or paginate if long watch parties need full logs
         room.messages.push(chatMsg);
