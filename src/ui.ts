@@ -148,6 +148,10 @@ const BASE_CSS = `
   }
   h1, h2 { text-wrap: balance; margin: 0; }
   p { text-wrap: pretty; }
+  @keyframes fadeIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
   @keyframes stageIn {
     from { opacity: 0; transform: translateY(12px); }
     to { opacity: 1; transform: translateY(0); }
@@ -1008,8 +1012,8 @@ export function renderRoomPage(opts: {
       gap: 16px;
       align-items: start;
     }
-    .room-main { display: grid; gap: 14px; min-width: 0; animation: stageIn 420ms var(--ease); }
-    body.fs-lock .room-main { animation: none; transform: none; }
+    .room-main { display: grid; gap: 14px; min-width: 0; animation: fadeIn 360ms var(--ease); }
+    body.fs-lock .room-main { animation: none; }
     .room-rail {
       display: grid;
       grid-template-columns: minmax(0, 1fr);
@@ -1051,7 +1055,6 @@ export function renderRoomPage(opts: {
       position: relative;
       background: #000000;
       border-radius: 16px;
-      overflow: hidden;
       border: 1px solid #3A1D26;
       box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
     }
@@ -1061,6 +1064,10 @@ export function renderRoomPage(opts: {
       max-height: 72dvh;
       display: block;
       background: #000000;
+      border-radius: 15px;
+    }
+    .player-shell.is-fs video {
+      border-radius: 0;
     }
     video::-webkit-media-controls-fullscreen-button { display: none; }
     .fs-enter-btn {
@@ -1270,7 +1277,7 @@ export function renderRoomPage(opts: {
     <div class="room-layout">
       <div class="room-main">
         <div id="player-shell" class="player-shell">
-          <video id="player" controls playsinline webkit-playsinline preload="metadata" src="${escHtml(videoSrc)}"></video>
+          <video id="player" controls playsinline webkit-playsinline preload="auto" src="${escHtml(videoSrc)}"></video>
 
           <button id="fs-enter-btn" class="btn fs-enter-btn" type="button" aria-label="Masuk mode layar penuh">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
@@ -1493,7 +1500,7 @@ export function renderRoomPage(opts: {
     async function applyPlayback(playing, targetTime, actor, label) {
       pendingState = { playing, targetTime, actor };
       markRemoteApplying();
-      if (Number.isFinite(targetTime) && Math.abs(video.currentTime - targetTime) > 0.6) {
+      if (video.readyState >= 1 && Number.isFinite(targetTime) && Math.abs(video.currentTime - targetTime) > 0.6) {
         video.currentTime = targetTime;
       }
       if (playing) {
@@ -1530,10 +1537,27 @@ export function renderRoomPage(opts: {
       statusEl.textContent = detail;
     });
     video.addEventListener("loadedmetadata", () => {
-      if (pendingState && Math.abs(video.currentTime - pendingState.targetTime) > 0.6) {
+      if (!pendingState) return;
+      if (Number.isFinite(pendingState.targetTime) && Math.abs(video.currentTime - pendingState.targetTime) > 0.6) {
         markRemoteApplying();
         video.currentTime = pendingState.targetTime;
       }
+      if (pendingState.playing && video.paused) {
+        markRemoteApplying();
+        video.play().then(() => {
+          gateEl.style.display = "none";
+        }).catch(() => {
+          gateEl.style.display = "flex";
+        });
+      }
+    });
+    video.addEventListener("playing", () => {
+      setTimeout(() => {
+        if (!video.paused && video.readyState >= 2 && video.videoWidth === 0) {
+          statusEl.textContent =
+            "Audio berjalan tetapi gambar tidak muncul: codec video (misalnya HEVC/H.265 atau MKV) tidak didukung browser di HP ini. Gunakan file MP4 H.264 atau coba browser lain.";
+        }
+      }, 1200);
     });
     video.addEventListener("play", () => sendSync("play"));
     video.addEventListener("pause", () => {

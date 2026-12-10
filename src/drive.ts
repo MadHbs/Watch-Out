@@ -143,6 +143,7 @@ export async function proxyDriveVideo(
   fileId: string,
   getToken: (forceRefresh?: boolean) => Promise<string | null>,
   fetchFn: typeof fetch = fetch,
+  fallbackMimeType?: string,
 ): Promise<Response> {
   const upstreamRange = buildBoundedRange(req.headers.get("range"));
   const upstreamUrl =
@@ -177,7 +178,13 @@ export async function proxyDriveVideo(
     const val = upstream.headers.get(key);
     if (val) outHeaders.set(key, val);
   }
-  if (!outHeaders.has("content-type")) outHeaders.set("content-type", "video/mp4");
+  const rawType = outHeaders.get("content-type");
+  if (!rawType || rawType.includes("application/octet-stream")) {
+    outHeaders.set(
+      "content-type",
+      fallbackMimeType?.startsWith("video/") ? fallbackMimeType : "video/mp4",
+    );
+  }
   outHeaders.set("accept-ranges", "bytes");
   outHeaders.set("cache-control", "private, no-store");
 

@@ -311,6 +311,7 @@ export function createHandler(deps: AppDeps): (req: Request) => Promise<Response
           targetFileId,
           (force) => deps.sessions.getValidAccessToken(room.creatorSession, force, fetchFn),
           fetchFn,
+          room.file.mimeType,
         );
       }
     }
