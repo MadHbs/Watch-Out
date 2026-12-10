@@ -441,6 +441,7 @@ export function renderHomePage(opts: {
 
         function closeModal() {
           modal.classList.remove("is-open");
+          document.body.classList.remove("modal-lock");
           pickBtn.focus();
         }
 
@@ -458,6 +459,7 @@ export function renderHomePage(opts: {
           btn.classList.add("btn-primary");
           errEl.style.display = "none";
           modal.classList.remove("is-open");
+          document.body.classList.remove("modal-lock");
           btn.focus();
         }
 
@@ -551,6 +553,7 @@ export function renderHomePage(opts: {
             location.href = "/auth/google?next=picker";
             return;
           }
+          document.body.classList.add("modal-lock");
           modal.classList.add("is-open");
           closeModalBtn.focus();
           if (!driveGrid.children.length) loadDriveVideos(false);
@@ -599,6 +602,7 @@ export function renderHomePage(opts: {
       </script>`;
 
   const homeCss = `
+    body.modal-lock { overflow: hidden; }
     .modal-backdrop {
       position: fixed;
       inset: 0;
@@ -621,28 +625,35 @@ export function renderHomePage(opts: {
     .modal-card {
       width: 100%;
       max-width: 880px;
-      max-height: 90dvh;
+      height: min(700px, 86dvh);
+      min-height: 360px;
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      gap: 12px;
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 16px;
-      padding: 18px;
+      padding: 16px;
       box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
       transform: translateY(16px) scale(0.98);
       opacity: 0;
       transition: transform 320ms var(--ease), opacity 280ms var(--ease);
     }
+    .modal-card > :not(.drive-grid) { flex-shrink: 0; }
     .modal-backdrop.is-open .modal-card {
       transform: translateY(0) scale(1);
       opacity: 1;
     }
     .drive-grid {
+      flex: 1 1 0%;
+      min-height: 180px;
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
+      grid-auto-rows: max-content;
+      align-content: start;
       gap: 12px;
       overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
       padding: 4px 2px;
     }
     @keyframes skelSweep {
@@ -652,6 +663,7 @@ export function renderHomePage(opts: {
     .drive-skeleton {
       position: relative;
       overflow: hidden;
+      min-height: 140px;
       aspect-ratio: 16 / 11;
       border-radius: 12px;
       border: 1px solid var(--border);
@@ -665,6 +677,7 @@ export function renderHomePage(opts: {
       animation: skelSweep 1.2s var(--ease) infinite;
     }
     .drive-item {
+      width: 100%;
       text-align: left;
       padding: 0;
       border-radius: 12px;
@@ -682,6 +695,8 @@ export function renderHomePage(opts: {
     .drive-thumb {
       position: relative;
       width: 100%;
+      min-height: 120px;
+      flex-shrink: 0;
       aspect-ratio: 16 / 9;
       background: #1A1A22;
       display: flex;
@@ -1080,7 +1095,7 @@ export function renderRoomPage(opts: {
             </div>
             <form id="fs-chat-form" style="display:flex; gap:8px;">
               <label class="sr-only" for="fs-chat-input">Balas chat</label>
-              <input id="fs-chat-input" class="input" type="text" maxlength="500" placeholder="Balas chat..." autocomplete="off" style="background: rgba(7, 7, 9, 0.76); flex: 1 1 auto;" />
+              <input id="fs-chat-input" class="input" type="text" enterkeyhint="send" maxlength="500" placeholder="Balas chat..." autocomplete="off" style="background: rgba(7, 7, 9, 0.76); flex: 1 1 auto;" />
               <button class="btn btn-primary" type="submit">Kirim</button>
             </form>
           </section>
@@ -1112,7 +1127,7 @@ export function renderRoomPage(opts: {
           </div>
           <form id="chat-form" style="display:flex; gap:8px;">
             <label class="sr-only" for="chat-input">Tulis pesan chat</label>
-            <input id="chat-input" class="input" type="text" maxlength="500" placeholder="Tulis pesan..." autocomplete="off" style="flex:1 1 auto;" />
+            <input id="chat-input" class="input" type="text" enterkeyhint="send" maxlength="500" placeholder="Tulis pesan..." autocomplete="off" style="flex:1 1 auto;" />
             <button class="btn btn-primary" type="submit">Kirim</button>
           </form>
         </section>
@@ -1370,14 +1385,21 @@ export function renderRoomPage(opts: {
       field.value = "";
     }
 
-    chatForm.addEventListener("submit", (e) => {
-      e.preventDefault();
-      sendChatFrom(chatInput);
-    });
-    fsChatForm.addEventListener("submit", (e) => {
-      e.preventDefault();
-      sendChatFrom(fsChatInput);
-    });
+    function wireChatForm(formEl, field) {
+      formEl.addEventListener("submit", (e) => {
+        e.preventDefault();
+        sendChatFrom(field);
+      });
+      field.addEventListener("keydown", (e) => {
+        if ((e.key === "Enter" || e.keyCode === 13) && !e.shiftKey && !e.isComposing) {
+          e.preventDefault();
+          sendChatFrom(field);
+        }
+      });
+    }
+
+    wireChatForm(chatForm, chatInput);
+    wireChatForm(fsChatForm, fsChatInput);
 
     function appendChatTo(listEl, emptyEl, m, animate) {
       if (emptyEl) emptyEl.style.display = "none";
