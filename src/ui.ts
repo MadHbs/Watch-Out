@@ -39,7 +39,7 @@ const APP_LOADER_HTML = `
     <div class="loader-aura" aria-hidden="true"></div>
     <div class="loader-stage">
       <div class="loader-lens liquid-glass">
-        <img src="/logo.png" alt="" width="54" height="54" fetchpriority="high" />
+        <img src="/logo.png" alt="" width="62" height="42" fetchpriority="high" />
         <span class="loader-sheen" aria-hidden="true"></span>
       </div>
       <div class="loader-meta">
@@ -218,13 +218,10 @@ const BASE_CSS = `
     background: linear-gradient(155deg, rgba(255, 255, 255, 0.16) 0%, rgba(28, 18, 22, 0.72) 100%);
   }
   .loader-lens img {
-    width: 54px;
-    height: 54px;
-    border-radius: 14px;
-    background: #FFFFFF;
-    padding: 3px;
-    object-fit: cover;
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+    width: 62px;
+    height: 42px;
+    object-fit: contain;
+    filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.5));
   }
   .loader-sheen {
     position: absolute;
@@ -286,22 +283,19 @@ const BASE_CSS = `
     min-height: 44px;
   }
   .brand-mark {
-    width: 34px;
-    height: 34px;
-    border-radius: 10px;
-    background: #FFFFFF;
-    overflow: hidden;
-    display: grid;
-    place-items: center;
+    width: 44px;
+    height: 30px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     flex-shrink: 0;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
     transition: transform 240ms var(--spring);
   }
   .brand-mark img {
     width: 100%;
     height: 100%;
-    object-fit: cover;
-    transform: scale(1.18);
+    object-fit: contain;
+    filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.5));
     display: block;
   }
   .brand:hover .brand-mark { transform: scale(1.07); }
@@ -614,7 +608,7 @@ function headerShell(rightHtml = ""): string {
     <div class="header-inner">
       <a class="brand" href="/">
         <span class="brand-mark" aria-hidden="true">
-          <img src="/logo.png" alt="" width="32" height="32" />
+          <img src="/logo.png" alt="" width="44" height="30" />
         </span>
         <span>Watch-Out</span>
       </a>
@@ -658,7 +652,7 @@ export function renderHomePage(opts: {
         <div class="login-hero">
           <div class="login-logo-aura" aria-hidden="true"></div>
           <div class="login-logo-badge">
-            <img src="/logo.png" alt="Logo Watch-Out" width="56" height="56" fetchpriority="high" />
+            <img src="/logo.png" alt="Logo Watch-Out" width="98" height="66" fetchpriority="high" />
           </div>
           <h1 class="login-title">Masuk ke Watch-Out</h1>
           <p class="muted login-sub">Nonton film Google Drive bersama teman dengan sinkronisasi privat dan chat realtime.</p>
@@ -1170,20 +1164,16 @@ export function renderHomePage(opts: {
     }
     .login-logo-badge {
       position: relative;
-      width: 72px;
-      height: 72px;
-      border-radius: 20px;
-      background: #FFFFFF;
-      padding: 6px;
+      width: 98px;
+      height: 66px;
       display: grid;
       place-items: center;
-      box-shadow: 0 16px 38px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.16);
     }
     .login-logo-badge img {
       width: 100%;
       height: 100%;
-      object-fit: cover;
-      transform: scale(1.14);
+      object-fit: contain;
+      filter: drop-shadow(0 12px 28px rgba(0, 0, 0, 0.58));
       display: block;
     }
     .login-title {
