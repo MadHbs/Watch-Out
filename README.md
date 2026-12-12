@@ -1,6 +1,6 @@
 <div align="center">
   <img src=".github/logo.png" alt="Watch-Out Logo" width="150" />
-  <h1>Watch-Out</h1>
+  <h1>Watch Out</h1>
   <p>Aplikasi web nonton bareng film Google Drive secara real-time dengan room privat berbasis link undangan, chat interaktif, antrean putar, dan dukungan PWA untuk iOS serta Android.</p>
 
   <p>
