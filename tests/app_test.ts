@@ -1,7 +1,7 @@
 import { parseAppUsers, SessionStore } from "../src/auth.ts";
 import { buildBoundedRange, fetchDriveFileMeta, listDriveVideos, parseDriveFileId } from "../src/drive.ts";
 import { RoomStore } from "../src/rooms.ts";
-import { createHandler } from "../src/server.ts";
+import { createHandler, resolveRedisConfig } from "../src/server.ts";
 
 function assertEquals<T>(actual: T, expected: T): void {
   if (actual !== expected) {
@@ -836,4 +836,25 @@ Deno.test("reconnect skips duplicate join notice and state_restore recovers cold
   assertEquals(initB!.playback.currentTime >= 425.5, true);
   assertEquals(initB?.messages.length, 1);
   assertEquals(initB?.messages[0].text, "Masih lanjut menit 7!");
+});
+
+Deno.test("resolveRedisConfig supports UPSTASH_REDIS_REST_* and Vercel KV_REST_API_* env vars", () => {
+  const fromEnv = (vars: Record<string, string>) => resolveRedisConfig((k) => vars[k]);
+  assertEquals(fromEnv({}), undefined);
+  assertEquals(
+    fromEnv({ UPSTASH_REDIS_REST_URL: "https://u.test", UPSTASH_REDIS_REST_TOKEN: "t1" })?.url,
+    "https://u.test",
+  );
+  assertEquals(
+    fromEnv({ KV_REST_API_URL: "https://kv.test", KV_REST_API_TOKEN: "t2" })?.token,
+    "t2",
+  );
+  assertEquals(
+    fromEnv({ UPSTASH_KV_REST_API_URL: "https://ukv.test", UPSTASH_KV_REST_API_TOKEN: "t3" })?.url,
+    "https://ukv.test",
+  );
+  assertEquals(
+    fromEnv({ STORAGE_KV_REST_API_URL: "https://skv.test", STORAGE_KV_REST_API_TOKEN: "t4" })?.token,
+    "t4",
+  );
 });

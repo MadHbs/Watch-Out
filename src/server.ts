@@ -360,6 +360,24 @@ export function createHandler(deps: AppDeps): (req: Request) => Promise<Response
   };
 }
 
+/** Resolves Upstash/Vercel Redis REST credentials from standard or prefixed env vars. */
+export function resolveRedisConfig(
+  getEnv: (key: string) => string | undefined = (k) => Deno.env.get(k),
+): { url: string; token: string } | undefined {
+  const pairs: Array<[string, string]> = [
+    ["UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"],
+    ["KV_REST_API_URL", "KV_REST_API_TOKEN"],
+    ["UPSTASH_KV_REST_API_URL", "UPSTASH_KV_REST_API_TOKEN"],
+    ["STORAGE_KV_REST_API_URL", "STORAGE_KV_REST_API_TOKEN"],
+  ];
+  for (const [urlKey, tokenKey] of pairs) {
+    const url = getEnv(urlKey)?.trim();
+    const token = getEnv(tokenKey)?.trim();
+    if (url && token) return { url, token };
+  }
+  return undefined;
+}
+
 if (import.meta.main) {
   await loadDotEnv();
   const config: AuthConfig = {
@@ -373,13 +391,12 @@ if (import.meta.main) {
       Deno.env.get("APP_PASSWORD"),
     ),
   };
-  const redisUrl = Deno.env.get("UPSTASH_REDIS_REST_URL");
-  const redisToken = Deno.env.get("UPSTASH_REDIS_REST_TOKEN");
+  const redisCfg = resolveRedisConfig();
   const port = Number(Deno.env.get("PORT") ?? 8000);
   const handler = createHandler({
     sessions: new SessionStore(config),
     rooms: new RoomStore(
-      redisUrl && redisToken ? { url: redisUrl, token: redisToken } : undefined,
+      redisCfg,
       fetch,
       config.sessionSecret,
     ),
