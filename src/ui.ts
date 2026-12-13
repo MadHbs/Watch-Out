@@ -127,6 +127,7 @@ const BASE_CSS = `
     color: var(--text);
     line-height: 1.5;
     font-size: 16px;
+    overflow-x: clip;
     padding-bottom: max(28px, env(safe-area-inset-bottom));
   }
   a[href], button:not(:disabled), [role="button"], label[for] { cursor: pointer; }
@@ -277,7 +278,7 @@ const BASE_CSS = `
     text-decoration: none;
     color: var(--text);
     font-weight: 700;
-    font-size: 16px;
+    font-size: clamp(14px, 3.8vw, 16px);
     letter-spacing: 0.06em;
     text-transform: uppercase;
     min-height: 44px;
@@ -346,6 +347,8 @@ const BASE_CSS = `
     border-radius: 22px;
     padding: 18px;
     min-width: 0;
+    max-width: 100%;
+    overflow-x: clip;
   }
   .btn {
     display: inline-flex;
@@ -788,7 +791,7 @@ export function renderHomePage(opts: {
         </section>
 
         <section class="card" style="animation: stageIn 480ms var(--ease) 110ms backwards;">
-          <form id="create-form" style="display:grid; gap:12px;">
+          <form id="create-form" style="display:grid; grid-template-columns: minmax(0, 1fr); gap:12px; min-width:0;">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
               <label class="label" for="drive-input" style="margin:0;">Link atau ID File Google Drive</label>
               <span class="muted mono" style="font-size:12px;">ROOM PRIVAT</span>
@@ -800,7 +803,7 @@ export function renderHomePage(opts: {
                 <div id="selected-meta" class="muted mono" style="font-size:12px;"></div>
               </div>
             </div>
-            <div style="display:flex; gap:10px; flex-wrap:wrap;">
+            <div style="display:flex; gap:10px; flex-wrap:wrap; min-width:0;">
               <input
                 id="drive-input"
                 class="input"
@@ -808,7 +811,7 @@ export function renderHomePage(opts: {
                 required
                 enterkeyhint="go"
                 placeholder="https://drive.google.com/file/d/.../view"
-                style="flex: 1 1 260px;"
+                style="flex: 1 1 220px; min-width: 0;"
               />
               <button id="submit-btn" class="btn btn-primary" type="submit" style="flex: 0 1 auto;">Buat Room Privat</button>
             </div>
@@ -1076,7 +1079,7 @@ export function renderHomePage(opts: {
               const row = document.createElement("div");
               row.className = "room-card";
               const info = document.createElement("div");
-              info.style.minWidth = "0";
+              info.style.cssText = "min-width:0; flex:1 1 180px;";
               const top = document.createElement("div");
               top.style.cssText = "display:flex; align-items:center; gap:8px; flex-wrap:wrap;";
               const badge = document.createElement("span");
@@ -1203,10 +1206,12 @@ export function renderHomePage(opts: {
       font-weight: 600;
     }
     .pass-toggle:hover { background: rgba(255, 255, 255, 0.16); }
-    .dash-stack { display: grid; gap: 18px; max-width: 920px; margin: 0 auto; }
+    .dash-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; max-width: 920px; margin: 0 auto; min-width: 0; }
     .wallet-hero {
       position: relative;
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      min-width: 0;
       animation: stageIn 440ms var(--ease) both;
     }
     .spotlight-card {
@@ -1281,7 +1286,7 @@ export function renderHomePage(opts: {
     .quick-action:hover .quick-circle { transform: translateY(-2px); border-color: rgba(255, 255, 255, 0.34); }
     .quick-action:active .quick-circle { transform: scale(0.94); }
     .rooms-panel { border-radius: 24px; }
-    .rooms-list { display: grid; gap: 10px; }
+    .rooms-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; }
     .room-card {
       display: flex;
       justify-content: space-between;
@@ -1300,6 +1305,10 @@ export function renderHomePage(opts: {
       display: none;
       align-items: center;
       gap: 12px;
+      min-width: 0;
+      width: 100%;
+      max-width: 100%;
+      overflow: hidden;
       padding: 10px;
       border-radius: 14px;
       border: 1px solid rgba(217, 22, 50, 0.55);
@@ -1307,7 +1316,7 @@ export function renderHomePage(opts: {
       animation: stageIn 280ms var(--ease) both;
     }
     .selected-preview img {
-      width: 92px;
+      width: clamp(72px, 22vw, 92px);
       aspect-ratio: 16 / 9;
       object-fit: cover;
       border-radius: 8px;
@@ -1452,7 +1461,7 @@ export function renderRoomPage(opts: {
       gap: 16px;
       align-items: start;
     }
-    .room-main { display: grid; gap: 14px; min-width: 0; animation: fadeIn 360ms var(--ease); }
+    .room-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; animation: fadeIn 360ms var(--ease); }
     body.fs-lock .room-main { animation: none; }
     .room-rail {
       display: grid;
@@ -1652,7 +1661,7 @@ export function renderRoomPage(opts: {
       padding: 16px;
       background: rgba(9, 9, 13, 0.84);
     }
-    .viewer-list { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 8px; }
+    .viewer-list { list-style: none; padding: 0; margin: 12px 0 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
     .viewer-item {
       display: flex;
       align-items: center;
