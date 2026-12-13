@@ -2084,6 +2084,10 @@ export function renderRoomPage(opts: {
     let hasInitialized = false;
     let isApplyingRemote = false;
     let applyTimer = null;
+    let remoteSeekTarget = null;
+    let remoteSeekTimer = null;
+    let forceNextStateSync = false;
+    let isBuffering = false;
     let roomClosed = false;
     let pendingState = null;
     let lastPlayback = null;
@@ -2150,26 +2154,37 @@ export function renderRoomPage(opts: {
         fsClockEl.textContent = fmtTime(cur);
       }
       if (statusPrefix) {
-        statusEl.textContent = statusPrefix + " (" + fmtTime(cur) + ")";
+        statusEl.textContent = isBuffering
+          ? "Memuat buffer video (" + fmtTime(cur) + ")..."
+          : statusPrefix + " (" + fmtTime(cur) + ")";
       }
     }
 
-    function markRemoteApplying() {
+    function markRemoteApplying(ms = 1200) {
       isApplyingRemote = true;
       clearTimeout(applyTimer);
-      applyTimer = setTimeout(() => { isApplyingRemote = false; }, 450);
+      applyTimer = setTimeout(() => { isApplyingRemote = false; }, ms);
+    }
+
+    function applyRemoteSeek(targetTime) {
+      remoteSeekTarget = targetTime;
+      clearTimeout(remoteSeekTimer);
+      remoteSeekTimer = setTimeout(() => { remoteSeekTarget = null; }, 4500);
+      markRemoteApplying(1200);
+      video.currentTime = targetTime;
     }
 
     async function applyPlayback(playing, targetTime, actor, label, livePrefix) {
       pendingState = { playing, targetTime, actor };
       lastPlayback = { playing, time: targetTime, updatedAt: Date.now(), actor };
-      markRemoteApplying();
+      markRemoteApplying(1200);
       if (video.readyState >= 1 && Number.isFinite(targetTime) && Math.abs(video.currentTime - targetTime) > 0.6) {
-        video.currentTime = targetTime;
+        applyRemoteSeek(targetTime);
       }
       if (playing) {
         try {
           if (video.paused) await video.play();
+          isBuffering = false;
           gateEl.style.display = "none";
           statusPrefix = livePrefix || ("Diputar oleh " + actor);
           statusEl.textContent = (label || statusPrefix) + " (" + fmtTime(targetTime) + ")";
@@ -2180,6 +2195,7 @@ export function renderRoomPage(opts: {
         }
       } else {
         if (!video.paused) video.pause();
+        isBuffering = false;
         statusPrefix = "";
         gateEl.style.display = "none";
         statusEl.textContent = label || ("Dijeda oleh " + actor + " pada " + fmtTime(targetTime));
@@ -2218,11 +2234,10 @@ export function renderRoomPage(opts: {
       updateVideoClock();
       if (!pendingState) return;
       if (Number.isFinite(pendingState.targetTime) && Math.abs(video.currentTime - pendingState.targetTime) > 0.6) {
-        markRemoteApplying();
-        video.currentTime = pendingState.targetTime;
+        applyRemoteSeek(pendingState.targetTime);
       }
       if (pendingState.playing && video.paused) {
-        markRemoteApplying();
+        markRemoteApplying(1200);
         video.play().then(() => {
           gateEl.style.display = "none";
           updateVideoClock();
@@ -2234,7 +2249,21 @@ export function renderRoomPage(opts: {
     for (const evt of ["durationchange", "timeupdate", "seeking", "seeked", "play", "pause", "ended"]) {
       video.addEventListener(evt, updateVideoClock);
     }
+    video.addEventListener("waiting", () => {
+      if (!video.paused) {
+        isBuffering = true;
+        updateVideoClock();
+      }
+    });
+    video.addEventListener("canplay", () => {
+      if (isBuffering) {
+        isBuffering = false;
+        updateVideoClock();
+      }
+    });
     video.addEventListener("playing", () => {
+      isBuffering = false;
+      updateVideoClock();
       setTimeout(() => {
         if (!video.paused && video.readyState >= 2 && video.videoWidth === 0) {
           statusEl.textContent =
@@ -2244,10 +2273,21 @@ export function renderRoomPage(opts: {
     });
     video.addEventListener("play", () => sendSync("play"));
     video.addEventListener("pause", () => {
+      isBuffering = false;
       if (video.seeking) return;
       sendSync("pause");
     });
-    video.addEventListener("seeked", () => sendSync("seek"));
+    video.addEventListener("seeked", () => {
+      isBuffering = false;
+      if (remoteSeekTarget !== null && Math.abs(video.currentTime - remoteSeekTarget) < 3.0) {
+        remoteSeekTarget = null;
+        clearTimeout(remoteSeekTimer);
+        return;
+      }
+      remoteSeekTarget = null;
+      clearTimeout(remoteSeekTimer);
+      sendSync("seek");
+    });
     video.addEventListener("ended", () => {
       if (roomQueue.length && ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: "next", currentFileId: activeFileId }));
@@ -2271,6 +2311,7 @@ export function renderRoomPage(opts: {
     });
 
     resyncBtn.addEventListener("click", () => {
+      forceNextStateSync = true;
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: "heartbeat" }));
       } else if (!ws || ws.readyState === WebSocket.CLOSED) {
@@ -2933,7 +2974,13 @@ export function renderRoomPage(opts: {
           applyPlayback(msg.playing, msg.time, msg.actor, label, prefix);
         } else if (msg.type === "state") {
           lastPlayback = { playing: msg.playing, time: msg.currentTime, updatedAt: Date.now(), actor: msg.actor };
-          if (Math.abs(video.currentTime - msg.currentTime) > 2.5 || video.paused === msg.playing) {
+          const shouldForce = forceNextStateSync;
+          forceNextStateSync = false;
+          const drift = Math.abs(video.currentTime - msg.currentTime);
+          const stateMismatch = video.paused === msg.playing;
+          const canAutoSeek = !video.seeking && (!msg.playing || video.readyState >= 3);
+          const maxDrift = shouldForce ? 0.6 : 4.5;
+          if (stateMismatch || (canAutoSeek && drift > maxDrift)) {
             applyPlayback(msg.playing, msg.currentTime, msg.actor);
           } else if (!statusPrefix && statusEl.textContent.startsWith("Koneksi terputus")) {
             setSyncedStatus(msg.playing, video.currentTime || msg.currentTime, msg.actor);

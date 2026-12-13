@@ -121,9 +121,9 @@ export async function listDriveVideos(
   return { files: data.files ?? [], nextPageToken: data.nextPageToken };
 }
 
-const STREAM_CHUNK_BYTES = 2 * 1024 * 1024;
+const STREAM_CHUNK_BYTES = 4 * 1024 * 1024;
 
-/** Caps open-ended or large Range requests to 2 MB chunks for serverless streaming limits. */
+/** Caps open-ended or large Range requests to 4 MB chunks to reduce round-trips within serverless limits. */
 export function buildBoundedRange(rawRange: string | null): string {
   if (!rawRange) return `bytes=0-${STREAM_CHUNK_BYTES - 1}`;
   const m = rawRange.trim().match(/^bytes=(\d+)-(\d*)$/i);

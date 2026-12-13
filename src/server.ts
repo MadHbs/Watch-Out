@@ -255,7 +255,9 @@ export function createHandler(deps: AppDeps): (req: Request) => Promise<Response
     if (apiRoomMatch) {
       const [, roomId, sub] = apiRoomMatch;
       const key = url.searchParams.get("key");
-      const room = await deps.rooms.getRoom(roomId, key);
+      const room = await deps.rooms.getRoom(roomId, key, {
+        preferLocal: req.method === "GET" && sub === "video",
+      });
       if (!room) return new Response("Room tidak ditemukan", { status: 404 });
 
       const session = await deps.sessions.getSession(req);

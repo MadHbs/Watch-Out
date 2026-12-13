@@ -380,8 +380,13 @@ export class RoomStore {
     return room;
   }
 
-  async getRoom(id: string, inviteKey?: string | null): Promise<Room | undefined> {
+  async getRoom(
+    id: string,
+    inviteKey?: string | null,
+    opts?: { preferLocal?: boolean },
+  ): Promise<Room | undefined> {
     const local = this.rooms.get(id);
+    if (local && opts?.preferLocal) return local;
     if (!this.redis) {
       if (local) return local;
       if (inviteKey?.startsWith("s1.") && this.secret) {

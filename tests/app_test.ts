@@ -48,10 +48,10 @@ Deno.test("parseDriveFileId handles share URLs, query URLs, raw IDs, and invalid
   );
   assertEquals(parseDriveFileId("https://example.com/video.mp4"), null);
   assertEquals(parseDriveFileId("short"), null);
-  assertEquals(buildBoundedRange(null), "bytes=0-2097151");
-  assertEquals(buildBoundedRange("bytes=0-"), "bytes=0-2097151");
+  assertEquals(buildBoundedRange(null), "bytes=0-4194303");
+  assertEquals(buildBoundedRange("bytes=0-"), "bytes=0-4194303");
   assertEquals(buildBoundedRange("bytes=100-500"), "bytes=100-500");
-  assertEquals(buildBoundedRange("bytes=0-99999999"), "bytes=0-2097151");
+  assertEquals(buildBoundedRange("bytes=0-99999999"), "bytes=0-4194303");
 });
 
 Deno.test("fetchDriveFileMeta surfaces specific Google Drive API error reasons", async () => {
@@ -620,6 +620,7 @@ Deno.test("stateless session cookie and Redis RoomStore hydrate across serverles
   assertEquals(hydrated?.refreshToken, "ref-1");
 
   const kv = new Map<string, string>();
+  let redisGets = 0;
   const redisFetch: typeof fetch = async (_url, init) => {
     const args = JSON.parse(String(init?.body)) as string[];
     const cmd = args[0];
@@ -627,7 +628,10 @@ Deno.test("stateless session cookie and Redis RoomStore hydrate across serverles
       kv.set(args[1], args[2]);
       return Response.json({ result: "OK" });
     }
-    if (cmd === "GET") return Response.json({ result: kv.get(args[1]) ?? null });
+    if (cmd === "GET") {
+      redisGets++;
+      return Response.json({ result: kv.get(args[1]) ?? null });
+    }
     if (cmd === "DEL") {
       kv.delete(args[1]);
       return Response.json({ result: 1 });
@@ -646,6 +650,11 @@ Deno.test("stateless session cookie and Redis RoomStore hydrate across serverles
   const loaded = await roomsB.getRoom(created.id);
   assertEquals(loaded?.file.name, "Shared.mp4");
   assertEquals(loaded?.inviteSecret, created.inviteSecret);
+
+  const getsBeforeFastPath = redisGets;
+  const fastLoaded = await roomsB.getRoom(created.id, undefined, { preferLocal: true });
+  assertEquals(fastLoaded?.file.name, "Shared.mp4");
+  assertEquals(redisGets, getsBeforeFastPath);
 
   await roomsA.closeRoom(created.id);
   assertEquals(await roomsB.getRoom(created.id), undefined);
