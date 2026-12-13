@@ -2264,6 +2264,8 @@ export function renderRoomPage(opts: {
     resyncBtn.addEventListener("click", () => {
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: "heartbeat" }));
+      } else if (!ws || ws.readyState === WebSocket.CLOSED) {
+        connect();
       }
     });
 
@@ -2797,9 +2799,21 @@ export function renderRoomPage(opts: {
       if (nameInput.value.trim()) params.set("name", nameInput.value.trim());
       if (hasInitialized) params.set("reconnect", "1");
 
-      ws = new WebSocket(proto + "//" + location.host + "/ws?" + params.toString());
+      const sock = new WebSocket(proto + "//" + location.host + "/ws?" + params.toString());
+      ws = sock;
 
-      ws.addEventListener("message", (event) => {
+      function setSyncedStatus(playing, timeSec, actor) {
+        if (playing) {
+          statusPrefix = "Tersinkronisasi | Diputar oleh " + actor;
+          statusEl.textContent = statusPrefix + " (" + fmtTime(timeSec) + ")";
+        } else {
+          statusPrefix = "";
+          statusEl.textContent = "Tersinkronisasi | Dijeda pada " + fmtTime(timeSec);
+        }
+      }
+
+      sock.addEventListener("message", (event) => {
+        if (ws !== sock) return;
         const msg = JSON.parse(event.data);
         if (msg.type === "init") {
           myClientId = msg.clientId;
@@ -2824,26 +2838,28 @@ export function renderRoomPage(opts: {
           const localPlaying = hasInitialized ? !video.paused : Boolean(lastPlayback && lastPlayback.playing);
 
           if (msg.coldRoom && hasPriorLocal && (localMessages.length > 0 || localTime > 0.5 || localPlaying)) {
+            const actor = lastPlayback?.actor || nameInput.value.trim() || "Penonton";
             if (!hasInitialized && localTime > 0.5) {
               applyPlayback(
                 localPlaying,
                 localTime,
-                lastPlayback?.actor || "Penonton",
-                localPlaying ? "Tersinkronisasi | Diputar oleh " + (lastPlayback?.actor || "Penonton") : undefined,
-                localPlaying ? "Tersinkronisasi | Diputar oleh " + (lastPlayback?.actor || "Penonton") : "",
+                actor,
+                localPlaying ? "Tersinkronisasi | Diputar oleh " + actor : undefined,
+                localPlaying ? "Tersinkronisasi | Diputar oleh " + actor : "",
               );
             } else {
+              setSyncedStatus(localPlaying, localTime, actor);
               updateVideoClock();
               saveLocalState();
             }
             hasInitialized = true;
-            ws.send(JSON.stringify({
+            sock.send(JSON.stringify({
               type: "state_restore",
               playback: {
                 playing: localPlaying,
                 time: localTime,
                 updatedAt: Date.now(),
-                actor: lastPlayback?.actor || nameInput.value.trim() || "Penonton",
+                actor,
               },
               messages: localMessages.slice(-100),
             }));
@@ -2864,6 +2880,7 @@ export function renderRoomPage(opts: {
               msg.playback.playing ? "Tersinkronisasi | Diputar oleh " + msg.playback.actor : "",
             );
           } else {
+            setSyncedStatus(msg.playback.playing, video.currentTime || msg.playback.currentTime, msg.playback.actor);
             updateVideoClock();
             saveLocalState();
           }
@@ -2909,6 +2926,8 @@ export function renderRoomPage(opts: {
           lastPlayback = { playing: msg.playing, time: msg.currentTime, updatedAt: Date.now(), actor: msg.actor };
           if (Math.abs(video.currentTime - msg.currentTime) > 2.5 || video.paused === msg.playing) {
             applyPlayback(msg.playing, msg.currentTime, msg.actor);
+          } else if (!statusPrefix && statusEl.textContent.startsWith("Koneksi terputus")) {
+            setSyncedStatus(msg.playing, video.currentTime || msg.currentTime, msg.actor);
           }
         } else if (msg.type === "room_closed") {
           roomClosed = true;
@@ -2920,8 +2939,8 @@ export function renderRoomPage(opts: {
         }
       });
 
-      ws.addEventListener("close", () => {
-        if (roomClosed) return;
+      sock.addEventListener("close", () => {
+        if (roomClosed || ws !== sock) return;
         statusPrefix = "";
         saveLocalState();
         statusEl.textContent = "Koneksi terputus, menyambung ulang...";
