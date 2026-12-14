@@ -1427,6 +1427,8 @@ export function renderRoomPage(opts: {
   isCreator: boolean;
   hasGoogle?: boolean;
   defaultName?: string | null;
+  streamUrl?: string | null;
+  useVideoProxy?: boolean;
 }): string {
   const cfg = safeJson({
     roomId: opts.roomId,
@@ -1436,10 +1438,13 @@ export function renderRoomPage(opts: {
     isCreator: opts.isCreator,
     hasGoogle: Boolean(opts.hasGoogle),
     defaultName: opts.defaultName ?? null,
+    useVideoProxy: Boolean(opts.useVideoProxy),
+    streamUrl: opts.streamUrl ?? null,
   });
 
-  const videoSrc = `/api/rooms/${encodeURIComponent(opts.roomId)}/video` +
+  const localSrc = `/api/rooms/${encodeURIComponent(opts.roomId)}/video` +
     (opts.inviteKey ? `?key=${encodeURIComponent(opts.inviteKey)}` : "");
+  const videoSrc = opts.streamUrl || localSrc;
 
   const headerRight = `
     ${opts.inviteUrl ? `<button id="copy-btn" class="btn btn-primary" type="button">Salin Link</button>` : ""}
@@ -2095,6 +2100,8 @@ export function renderRoomPage(opts: {
     let fsFallback = false;
     let fsUnread = 0;
     let activeFileId = CFG.fileId;
+    let activeFileToken = null;
+    let lastProxyRetryAt = 0;
     let roomQueue = [];
     let driveNextPage = null;
     let driveQuery = "";
@@ -2223,6 +2230,25 @@ export function renderRoomPage(opts: {
       let detail = "Video gagal dimuat.";
       try {
         const res = await fetch(video.currentSrc, { headers: { Range: "bytes=0-1" } });
+        if (CFG.useVideoProxy && (res.status === 401 || res.status === 403) && Date.now() - lastProxyRetryAt > 15000) {
+          lastProxyRetryAt = Date.now();
+          const resumeAt = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+          const wasPlaying = !video.paused || Boolean(lastPlayback && lastPlayback.playing);
+          try {
+            const freshUrl = await resolveStreamUrl(activeFileToken, true);
+            if (freshUrl && freshUrl !== video.currentSrc) {
+              pendingState = {
+                playing: wasPlaying,
+                targetTime: resumeAt,
+                actor: lastPlayback ? lastPlayback.actor : "Penonton",
+              };
+              markRemoteApplying(1200);
+              video.src = freshUrl;
+              video.load();
+              return;
+            }
+          } catch {}
+        }
         if (!res.ok && res.status !== 206) {
           const msg = await res.text().catch(() => "");
           detail = "Video gagal dimuat (HTTP " + res.status + (msg ? ": " + msg : "") + ")";
@@ -2627,6 +2653,19 @@ export function renderRoomPage(opts: {
       return "/api/rooms/" + encodeURIComponent(CFG.roomId) + "/video" + (q ? "?" + q : "");
     }
 
+    async function resolveStreamUrl(fileToken, refresh) {
+      if (!CFG.useVideoProxy) return streamUrlFor(fileToken);
+      const params = new URLSearchParams();
+      if (CFG.inviteKey) params.set("key", CFG.inviteKey);
+      if (fileToken) params.set("ft", fileToken);
+      if (refresh) params.set("refresh", "1");
+      const q = params.toString();
+      const res = await fetch("/api/rooms/" + encodeURIComponent(CFG.roomId) + "/stream-url" + (q ? "?" + q : ""));
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      return (data && data.url) || streamUrlFor(fileToken);
+    }
+
     function renderQueue(queue) {
       roomQueue = Array.isArray(queue) ? queue : [];
       queueCountEl.textContent = roomQueue.length + " antrean";
@@ -2869,12 +2908,33 @@ export function renderRoomPage(opts: {
           myClientId = msg.clientId;
           if (myClientId) myClientIds.add(myClientId);
           if (msg.file) {
+            const fileChanged = Boolean(msg.file.id && msg.file.id !== activeFileId);
             activeFileId = msg.file.id;
+            activeFileToken = msg.fileToken || null;
             roomTitleEl.textContent = msg.file.name;
             document.title = msg.file.name + " | Watch-Out";
-            const nextSrc = streamUrlFor(msg.fileToken);
-            if (!video.getAttribute("src") || (msg.fileToken && !video.getAttribute("src").includes("ft="))) {
-              video.src = nextSrc;
+            if (fileChanged || !video.getAttribute("src")) {
+              if (CFG.useVideoProxy) {
+                const targetId = msg.file.id;
+                resolveStreamUrl(msg.fileToken, false)
+                  .then((nextSrc) => {
+                    if (activeFileId !== targetId) return;
+                    if (nextSrc && nextSrc !== video.getAttribute("src")) {
+                      markRemoteApplying(1200);
+                      video.src = nextSrc;
+                      video.load();
+                    }
+                  })
+                  .catch(() => {
+                    if (activeFileId === targetId && !video.getAttribute("src")) {
+                      video.src = streamUrlFor(msg.fileToken);
+                    }
+                  });
+              } else {
+                video.src = streamUrlFor(msg.fileToken);
+              }
+            } else if (!CFG.useVideoProxy && msg.fileToken && !video.getAttribute("src").includes("ft=")) {
+              video.src = streamUrlFor(msg.fileToken);
             }
           }
           renderViewers(msg.viewers);
@@ -2940,19 +3000,30 @@ export function renderRoomPage(opts: {
           renderQueue(msg.queue);
         } else if (msg.type === "track") {
           activeFileId = msg.file.id;
+          activeFileToken = msg.fileToken || null;
           roomTitleEl.textContent = msg.file.name;
           document.title = msg.file.name + " | Watch-Out";
           renderQueue(msg.queue);
           markRemoteApplying();
-          video.src = streamUrlFor(msg.fileToken);
-          video.load();
-          applyPlayback(
-            msg.playback.playing,
-            msg.playback.currentTime || 0,
-            msg.actor,
-            "Memutar dari antrean: " + msg.file.name + " (" + msg.actor + ")",
-            msg.playback.playing ? "Memutar dari antrean (" + msg.actor + ")" : "",
-          );
+          const finishTrack = (src) => {
+            if (activeFileId !== msg.file.id) return;
+            video.src = src;
+            video.load();
+            applyPlayback(
+              msg.playback.playing,
+              msg.playback.currentTime || 0,
+              msg.actor,
+              "Memutar dari antrean: " + msg.file.name + " (" + msg.actor + ")",
+              msg.playback.playing ? "Memutar dari antrean (" + msg.actor + ")" : "",
+            );
+          };
+          if (CFG.useVideoProxy) {
+            resolveStreamUrl(msg.fileToken, false)
+              .then(finishTrack)
+              .catch(() => finishTrack(streamUrlFor(msg.fileToken)));
+          } else {
+            finishTrack(streamUrlFor(msg.fileToken));
+          }
         } else if (msg.type === "chat") {
           appendChat(msg.message);
         } else if (msg.type === "sync") {

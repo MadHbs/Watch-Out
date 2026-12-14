@@ -1,3 +1,4 @@
+import worker from "../cloudflare/worker.js";
 import { parseAppUsers, SessionStore } from "../src/auth.ts";
 import { buildBoundedRange, fetchDriveFileMeta, listDriveVideos, parseDriveFileId } from "../src/drive.ts";
 import { RoomStore } from "../src/rooms.ts";
@@ -866,4 +867,128 @@ Deno.test("resolveRedisConfig supports UPSTASH_REDIS_REST_* and Vercel KV_REST_A
     fromEnv({ STORAGE_KV_REST_API_URL: "https://skv.test", STORAGE_KV_REST_API_TOKEN: "t4" })?.token,
     "t4",
   );
+});
+
+Deno.test("Cloudflare video proxy offloads streaming, caps 16MB range, and refreshes 401 tokens", async () => {
+  const driveRequests: Array<{ url: string; auth: string | null; range: string | null }> = [];
+  let failOnceWith401 = false;
+  let oauthCalls = 0;
+
+  const mockFetch: typeof fetch = (input, init) => {
+    const url = String(input);
+    const headers = new Headers(init?.headers);
+    if (url.includes("oauth2.googleapis.com/token")) {
+      oauthCalls++;
+      return Promise.resolve(
+        Response.json({ access_token: `refreshed-tok-${oauthCalls}`, expires_in: 3600 }),
+      );
+    }
+    if (url.includes("alt=media")) {
+      const auth = headers.get("authorization");
+      driveRequests.push({ url, auth, range: headers.get("range") });
+      if (failOnceWith401 && auth === "Bearer initial-access-tok") {
+        return Promise.resolve(new Response("Unauthorized", { status: 401 }));
+      }
+      return Promise.resolve(
+        new Response("chunk-bytes", {
+          status: 206,
+          headers: {
+            "content-type": "application/octet-stream",
+            "content-range": "bytes 0-10/99999999",
+            "content-length": "11",
+          },
+        }),
+      );
+    }
+    return Promise.resolve(Response.json({ id: "1FileProxyTestId", name: "Proxy.mp4", mimeType: "video/mp4" }));
+  };
+
+  const proxySecret = "shared-proxy-secret-abcdef123456";
+  const sessions = new SessionStore({
+    clientId: "cid",
+    clientSecret: "csec",
+    sessionSecret: "app-session-secret-1234567890",
+    appUsers: parseAppUsers("Najmi:pass"),
+  });
+  const rooms = new RoomStore(undefined, mockFetch, "room-secret-1234567890");
+  const handler = createHandler({
+    sessions,
+    rooms,
+    fetchFn: mockFetch,
+    videoProxy: { url: "https://proxy.watchout.workers.dev/", secret: proxySecret },
+  });
+
+  const { session } = await sessions.createSession({
+    userId: "host-proxy",
+    name: "Najmi",
+    accessToken: "initial-access-tok",
+    refreshToken: "refresh-tok-xyz",
+    expiresAt: Date.now() + 3600_000,
+  });
+  const room = await rooms.createRoom(session, {
+    id: "1FileProxyTestId",
+    name: "Harry Potter.mp4",
+    mimeType: "video/mp4",
+  });
+
+  const roomHtmlRes = await handler(
+    new Request(`http://localhost/r/${room.id}?key=${encodeURIComponent(room.inviteSecret)}`),
+  );
+  assertEquals(roomHtmlRes.status, 200);
+  const roomHtml = await roomHtmlRes.text();
+  assertStringIncludes(roomHtml, "https://proxy.watchout.workers.dev/video?token=v1.");
+  assertStringIncludes(roomHtml, '"useVideoProxy":true');
+
+  const unauthStream = await handler(new Request(`http://localhost/api/rooms/${room.id}/stream-url`));
+  assertEquals(unauthStream.status, 403);
+
+  const streamUrlRes = await handler(
+    new Request(`http://localhost/api/rooms/${room.id}/stream-url?key=${encodeURIComponent(room.inviteSecret)}`),
+  );
+  assertEquals(streamUrlRes.status, 200);
+  const streamData = await streamUrlRes.json() as { url: string; proxied: boolean };
+  assertEquals(streamData.proxied, true);
+  assertMatch(streamData.url, /^https:\/\/proxy\.watchout\.workers\.dev\/video\?token=v1\./);
+
+  // Worker health + security checks
+  const workerEnv = {
+    VIDEO_PROXY_SECRET: proxySecret,
+    GOOGLE_CLIENT_ID: "cid",
+    GOOGLE_CLIENT_SECRET: "csec",
+    __fetch: mockFetch,
+  };
+  const healthRes = await worker.fetch(new Request("https://proxy.watchout.workers.dev/health"), workerEnv, {});
+  assertEquals(healthRes.status, 200);
+  assertEquals(healthRes.headers.get("access-control-allow-origin"), "*");
+
+  const badTokRes = await worker.fetch(
+    new Request("https://proxy.watchout.workers.dev/video?token=v1.bad.sig"),
+    workerEnv,
+    {},
+  );
+  assertEquals(badTokRes.status, 403);
+
+  // Worker decrypts ticket, caps open/huge range to 16 MB, and falls back mime from octet-stream -> video/mp4.
+  const proxyRes = await worker.fetch(
+    new Request(streamData.url, { headers: { Range: "bytes=0-99999999" } }),
+    workerEnv,
+    {},
+  );
+  assertEquals(proxyRes.status, 206);
+  assertEquals(proxyRes.headers.get("access-control-allow-origin"), "*");
+  assertEquals(proxyRes.headers.get("content-type"), "video/mp4");
+  assertEquals(driveRequests.at(-1)?.range, `bytes=0-${16 * 1024 * 1024 - 1}`);
+  assertEquals(await proxyRes.text(), "chunk-bytes");
+
+  // Worker refreshes expired Google access token on 401 automatically.
+  failOnceWith401 = true;
+  const freshUrlRes = await handler(
+    new Request(`http://localhost/api/rooms/${room.id}/stream-url?key=${encodeURIComponent(room.inviteSecret)}`),
+  );
+  const freshData = await freshUrlRes.json() as { url: string };
+  const refreshedRes = await worker.fetch(new Request(freshData.url), workerEnv, {});
+  assertEquals(refreshedRes.status, 206);
+  assertEquals(oauthCalls, 1);
+  assertEquals(driveRequests.at(-1)?.auth, "Bearer refreshed-tok-1");
+  await refreshedRes.body?.cancel();
 });

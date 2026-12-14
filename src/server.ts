@@ -1,4 +1,5 @@
 import {
+  encryptJson,
   isHttpsRequest,
   parseAppUsers,
   randomToken,
@@ -12,7 +13,7 @@ import {
   parseDriveFileId,
   proxyDriveVideo,
 } from "./drive.ts";
-import { authorizeRoomAccess, RoomStore } from "./rooms.ts";
+import { authorizeRoomAccess, RoomStore, type Room } from "./rooms.ts";
 import { APP_LOGO_PNG, renderAppIconPng, SERVICE_WORKER_JS, WEB_MANIFEST } from "./pwa.ts";
 import { renderErrorPage, renderHomePage, renderRoomPage } from "./ui.ts";
 
@@ -20,6 +21,7 @@ export interface AppDeps {
   sessions: SessionStore;
   rooms: RoomStore;
   fetchFn?: typeof fetch;
+  videoProxy?: { url: string; secret: string };
 }
 
 /** Loads key=value pairs from .env if present without overriding existing env vars. */
@@ -40,8 +42,40 @@ export async function loadDotEnv(path = ".env"): Promise<void> {
   }
 }
 
+function localVideoUrl(roomId: string, inviteKey: string | null, fileToken?: string | null): string {
+  const params = new URLSearchParams();
+  if (inviteKey) params.set("key", inviteKey);
+  if (fileToken) params.set("ft", fileToken);
+  const q = params.toString();
+  return `/api/rooms/${encodeURIComponent(roomId)}/video${q ? `?${q}` : ""}`;
+}
+
 export function createHandler(deps: AppDeps): (req: Request) => Promise<Response> {
   const fetchFn = deps.fetchFn ?? fetch;
+  const proxyUrl = deps.videoProxy?.url?.trim().replace(/\/+$/, "");
+  const proxySecret = deps.videoProxy?.secret?.trim();
+  const videoProxy = proxyUrl && proxySecret ? { url: proxyUrl, secret: proxySecret } : null;
+
+  async function mintWorkerVideoUrl(
+    room: Room,
+    file: { id: string; mimeType?: string },
+    forceRefresh = false,
+  ): Promise<string | null> {
+    if (!videoProxy) return null;
+    const accessToken = await deps.sessions.getValidAccessToken(room.creatorSession, forceRefresh, fetchFn);
+    if (!accessToken) return null;
+    const ticket = await encryptJson(
+      {
+        f: file.id,
+        m: file.mimeType || "video/mp4",
+        a: accessToken,
+        ...(room.creatorSession.refreshToken ? { r: room.creatorSession.refreshToken } : {}),
+        exp: Date.now() + 1000 * 60 * 60 * 6,
+      },
+      videoProxy.secret,
+    );
+    return `${videoProxy.url}/video?token=${encodeURIComponent(`v1.${ticket}`)}`;
+  }
 
   return async (req: Request): Promise<Response> => {
     const url = new URL(req.url);
@@ -236,6 +270,7 @@ export function createHandler(deps: AppDeps): (req: Request) => Promise<Response
 
       const appUser = await deps.sessions.getAppUser(req);
       const defaultName = appUser ?? (access.isCreator ? room.creatorName : session?.name ?? null);
+      const streamUrl = await mintWorkerVideoUrl(room, room.file);
       return new Response(
         renderRoomPage({
           roomId: room.id,
@@ -246,17 +281,19 @@ export function createHandler(deps: AppDeps): (req: Request) => Promise<Response
           isCreator: access.isCreator,
           hasGoogle: Boolean(appUser && session),
           defaultName,
+          streamUrl,
+          useVideoProxy: Boolean(videoProxy),
         }),
         { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store" } },
       );
     }
 
-    const apiRoomMatch = pathname.match(/^\/api\/rooms\/([a-zA-Z0-9_-]+)(?:\/(video|queue))?$/);
+    const apiRoomMatch = pathname.match(/^\/api\/rooms\/([a-zA-Z0-9_-]+)(?:\/(video|queue|stream-url))?$/);
     if (apiRoomMatch) {
       const [, roomId, sub] = apiRoomMatch;
       const key = url.searchParams.get("key");
       const room = await deps.rooms.getRoom(roomId, key, {
-        preferLocal: req.method === "GET" && sub === "video",
+        preferLocal: req.method === "GET" && (sub === "video" || sub === "stream-url"),
       });
       if (!room) return new Response("Room tidak ditemukan", { status: 404 });
 
@@ -310,6 +347,41 @@ export function createHandler(deps: AppDeps): (req: Request) => Promise<Response
           const message = err instanceof Error ? err.message : "Gagal menambahkan film ke antrean.";
           return Response.json({ error: message }, { status: 400 });
         }
+      }
+
+      if (req.method === "GET" && sub === "stream-url") {
+        const access = authorizeRoomAccess(room, key, session);
+        if (!access.allowed) {
+          return Response.json({ error: "Akses ditolak: room privat." }, { status: 403 });
+        }
+        const ft = url.searchParams.get("ft");
+        let targetFile: { id: string; mimeType?: string } = room.file;
+        if (ft) {
+          const verified = await deps.rooms.verifyRoomFileToken(room.id, ft);
+          if (!verified) {
+            return Response.json({ error: "Token film tidak valid." }, { status: 403 });
+          }
+          if (verified !== room.file.id) {
+            const queued = room.queue.find((q) => q.id === verified);
+            targetFile = queued ?? { id: verified, mimeType: "video/mp4" };
+          }
+        }
+        if (!videoProxy) {
+          const inviteKey = access.isCreator || key ? room.inviteSecret : null;
+          return Response.json(
+            { url: localVideoUrl(room.id, inviteKey, ft), proxied: false },
+            { headers: { "cache-control": "private, no-store" } },
+          );
+        }
+        const refresh = url.searchParams.get("refresh") === "1";
+        const proxiedUrl = await mintWorkerVideoUrl(room, targetFile, refresh);
+        if (!proxiedUrl) {
+          return Response.json({ error: "Sesi Google pembuat room kedaluwarsa." }, { status: 401 });
+        }
+        return Response.json(
+          { url: proxiedUrl, proxied: true },
+          { headers: { "cache-control": "private, no-store" } },
+        );
       }
 
       if (req.method === "GET" && sub === "video") {
@@ -395,6 +467,8 @@ if (import.meta.main) {
   };
   const redisCfg = resolveRedisConfig();
   const port = Number(Deno.env.get("PORT") ?? 8000);
+  const videoProxyUrl = Deno.env.get("VIDEO_PROXY_URL")?.trim();
+  const videoProxySecret = Deno.env.get("VIDEO_PROXY_SECRET")?.trim() || config.sessionSecret;
   const handler = createHandler({
     sessions: new SessionStore(config),
     rooms: new RoomStore(
@@ -402,6 +476,7 @@ if (import.meta.main) {
       fetch,
       config.sessionSecret,
     ),
+    videoProxy: videoProxyUrl ? { url: videoProxyUrl, secret: videoProxySecret } : undefined,
   });
   Deno.serve({ port }, handler);
 }
