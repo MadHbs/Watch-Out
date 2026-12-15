@@ -1,5 +1,13 @@
 import worker from "../cloudflare/worker.js";
 import { parseAppUsers, SessionStore } from "../src/auth.ts";
+import {
+  type CfWebSocketLike,
+  type CfWorkerEnv,
+  createCloudflareHandler,
+  RoomDirectoryCore,
+  type SqlStorageLike,
+  WatchRoomCore,
+} from "../src/cf_store.ts";
 import { buildBoundedRange, fetchDriveFileMeta, listDriveVideos, parseDriveFileId } from "../src/drive.ts";
 import { RoomStore } from "../src/rooms.ts";
 import { createHandler, resolveRedisConfig } from "../src/server.ts";
@@ -991,4 +999,383 @@ Deno.test("Cloudflare video proxy offloads streaming, caps 16MB range, and refre
   assertEquals(oauthCalls, 1);
   assertEquals(driveRequests.at(-1)?.auth, "Bearer refreshed-tok-1");
   await refreshedRes.body?.cancel();
+});
+
+class MockHibernatingSocket implements CfWebSocketLike {
+  readyState = WebSocket.OPEN;
+  sent: Record<string, unknown>[] = [];
+  closed = false;
+  private attachment: unknown = null;
+
+  // Minimal WebSocket shape for unit testing Durable Object hibernation without a real socket server.
+  binaryType: BinaryType = "blob";
+  bufferedAmount = 0;
+  extensions = "";
+  protocol = "";
+  url = "";
+  onclose = null;
+  onerror = null;
+  onmessage = null;
+  onopen = null;
+  CLOSED = WebSocket.CLOSED;
+  CLOSING = WebSocket.CLOSING;
+  CONNECTING = WebSocket.CONNECTING;
+  OPEN = WebSocket.OPEN;
+  addEventListener() {}
+  removeEventListener() {}
+  dispatchEvent() {
+    return true;
+  }
+
+  serializeAttachment(val: unknown) {
+    this.attachment = JSON.parse(JSON.stringify(val));
+  }
+
+  deserializeAttachment() {
+    return this.attachment;
+  }
+
+  send(data: string | ArrayBufferLike | Blob | ArrayBufferView) {
+    if (typeof data === "string") this.sent.push(JSON.parse(data));
+  }
+
+  close() {
+    this.readyState = WebSocket.CLOSED;
+    this.closed = true;
+  }
+}
+
+function createMockSql(): SqlStorageLike {
+  const roomState = new Map<string, string>();
+  const activeRooms = new Map<string, Record<string, unknown>>();
+  return {
+    exec(query: string, ...bindings: unknown[]) {
+      const q = query.trim().replace(/\s+/g, " ");
+      if (q.startsWith("CREATE TABLE")) return { toArray: () => [] };
+      if (q.startsWith("SELECT v FROM room_state")) {
+        const val = roomState.get(String(bindings[0]));
+        return { toArray: () => (val !== undefined ? [{ v: val }] : []) };
+      }
+      if (q.startsWith("INSERT INTO room_state")) {
+        roomState.set(String(bindings[0]), String(bindings[1]));
+        return { toArray: () => [] };
+      }
+      if (q.startsWith("DELETE FROM room_state")) {
+        roomState.delete(String(bindings[0]));
+        return { toArray: () => [] };
+      }
+      if (q.startsWith("DELETE FROM active_rooms WHERE last_activity_at")) {
+        const cutoff = Number(bindings[0]);
+        for (const [id, row] of activeRooms.entries()) {
+          if (Number(row.last_activity_at) < cutoff) activeRooms.delete(id);
+        }
+        return { toArray: () => [] };
+      }
+      if (q.startsWith("DELETE FROM active_rooms WHERE id")) {
+        activeRooms.delete(String(bindings[0]));
+        return { toArray: () => [] };
+      }
+      if (q.startsWith("SELECT id, file_name, creator_name, invite_secret")) {
+        const rows = Array.from(activeRooms.values())
+          .sort((a, b) => Number(b.created_at) - Number(a.created_at))
+          .slice(0, 100);
+        return { toArray: () => rows };
+      }
+      if (q.startsWith("INSERT INTO active_rooms")) {
+        activeRooms.set(String(bindings[0]), {
+          id: bindings[0],
+          file_name: bindings[1],
+          creator_name: bindings[2],
+          invite_secret: bindings[3],
+          viewer_count: bindings[4],
+          playing: bindings[5],
+          created_at: bindings[6],
+          last_activity_at: bindings[7],
+        });
+        return { toArray: () => [] };
+      }
+      throw new Error(`Unexpected mock SQL query: ${q}`);
+    },
+  };
+}
+
+Deno.test("Cloudflare Workers + Durable Objects run rooms, WebSocket hibernation, queue, and 16MB streaming", async () => {
+  const driveRequests: Array<{ url: string; auth: string | null; range: string | null }> = [];
+  let failVideo401Once = false;
+  let oauthRefreshes = 0;
+
+  const mockFetch: typeof fetch = (input, init) => {
+    const url = String(input);
+    const headers = new Headers(init?.headers);
+    if (url.includes("oauth2.googleapis.com/token")) {
+      oauthRefreshes++;
+      if (oauthRefreshes === 1 && !init?.body?.toString().includes("refresh_token")) {
+        return Promise.resolve(
+          Response.json({ access_token: "cf-tok-1", refresh_token: "cf-ref-1", expires_in: 3600 }),
+        );
+      }
+      return Promise.resolve(Response.json({ access_token: "cf-tok-refreshed", expires_in: 3600 }));
+    }
+    if (url.includes("openidconnect.googleapis.com/v1/userinfo")) {
+      return Promise.resolve(Response.json({ sub: "cf-host-1", name: "Najmi" }));
+    }
+    if (url.includes("alt=media")) {
+      const auth = headers.get("authorization");
+      driveRequests.push({ url, auth, range: headers.get("range") });
+      if (failVideo401Once && auth === "Bearer cf-tok-1") {
+        failVideo401Once = false;
+        return Promise.resolve(new Response("Expired", { status: 401 }));
+      }
+      return Promise.resolve(
+        new Response("cf-video-bytes", {
+          status: 206,
+          headers: {
+            "content-type": "application/octet-stream",
+            "content-range": "bytes 0-13/50000000",
+            "content-length": "14",
+          },
+        }),
+      );
+    }
+    const idMatch = url.match(/\/files\/([^?]+)/);
+    const id = idMatch?.[1] ?? "1CfMovieOneId";
+    return Promise.resolve(
+      Response.json({
+        id,
+        name: id === "2CfMovieTwoId" ? "Part 2.mp4" : "Harry Potter.mp4",
+        mimeType: "video/mp4",
+        size: "50000000",
+      }),
+    );
+  };
+
+  const dirSql = createMockSql();
+  const dirCore = new RoomDirectoryCore(dirSql);
+  const roomSqls = new Map<string, SqlStorageLike>();
+  const roomSockets = new Map<string, MockHibernatingSocket[]>();
+  const roomCores = new Map<string, WatchRoomCore>();
+  const pendingPromises: Promise<unknown>[] = [];
+
+  let env!: CfWorkerEnv;
+  const makeWatchRoom = (name: string): WatchRoomCore => {
+    let sql = roomSqls.get(name);
+    if (!sql) {
+      sql = createMockSql();
+      roomSqls.set(name, sql);
+      roomSockets.set(name, []);
+    }
+    const sockets = roomSockets.get(name)!;
+    const core = new WatchRoomCore({
+      sql,
+      env,
+      fetchFn: mockFetch,
+      acceptWebSocket: (ws) => {
+        sockets.push(ws as MockHibernatingSocket);
+      },
+      getWebSockets: () => sockets.filter((s) => s.readyState === WebSocket.OPEN),
+      makeWebSocketPair: () => {
+        const s = new MockHibernatingSocket();
+        return [s, s];
+      },
+      createUpgradeResponse: () => new Response("upgraded", { status: 200, headers: { "x-ws-upgraded": "1" } }),
+      waitUntil: (p) => {
+        pendingPromises.push(p);
+      },
+    });
+    roomCores.set(name, core);
+    return core;
+  };
+
+  env = {
+    GOOGLE_CLIENT_ID: "cf-cid",
+    GOOGLE_CLIENT_SECRET: "cf-csec",
+    SESSION_SECRET: "cf-session-secret-9876543210",
+    APP_USERS: "Najmi:pass1,Jihan:pass2",
+    WATCH_ROOM: {
+      idFromName: (name) => name,
+      get: (id) => ({
+        fetch: (input, init) => {
+          const name = String(id);
+          const core = roomCores.get(name) ?? makeWatchRoom(name);
+          const req = input instanceof Request ? input : new Request(input, init);
+          return core.fetch(req);
+        },
+      }),
+    },
+    ROOM_DIRECTORY: {
+      idFromName: (name) => name,
+      get: () => ({
+        fetch: (input, init) => {
+          const req = input instanceof Request ? input : new Request(input, init);
+          return dirCore.fetch(req);
+        },
+      }),
+    },
+  };
+
+  const handler = createCloudflareHandler(env, mockFetch);
+
+  // Login + OAuth flow through stateless Worker handler
+  const loginRes = await handler(
+    new Request("https://watch-out.workers.dev/auth/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ username: "Najmi", password: "pass1" }),
+    }),
+  );
+  assertEquals(loginRes.status, 200);
+  const appCookie = loginRes.headers.get("set-cookie")!.split(";")[0];
+
+  const oauthStart = await handler(
+    new Request("https://watch-out.workers.dev/auth/google", { headers: { cookie: appCookie } }),
+  );
+  const state = new URL(oauthStart.headers.get("location")!).searchParams.get("state")!;
+  const stateCookie = oauthStart.headers.get("set-cookie")!.split(";")[0];
+  const oauthDone = await handler(
+    new Request(`https://watch-out.workers.dev/auth/google/callback?code=c1&state=${encodeURIComponent(state)}`, {
+      headers: { cookie: `${appCookie}; ${stateCookie}` },
+    }),
+  );
+  const sidCookie = oauthDone.headers.get("set-cookie")!.split(";")[0];
+  const hostCookie = `${appCookie}; ${sidCookie}`;
+
+  // Create room -> initializes WatchRoomDO + RoomDirectoryDO
+  const createRes = await handler(
+    new Request("https://watch-out.workers.dev/api/rooms", {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: hostCookie },
+      body: JSON.stringify({ driveInput: "1CfMovieOneId" }),
+    }),
+  );
+  assertEquals(createRes.status, 201);
+  const { roomId, roomUrl } = await createRes.json() as { roomId: string; roomUrl: string };
+  const key = new URL(`https://watch-out.workers.dev${roomUrl}`).searchParams.get("key")!;
+
+  const listBeforeRes = await handler(
+    new Request("https://watch-out.workers.dev/api/rooms", { headers: { cookie: hostCookie } }),
+  );
+  const listBefore = await listBeforeRes.json() as { rooms: Array<{ id: string; viewerCount: number; playing: boolean }> };
+  assertEquals(listBefore.rooms.length, 1);
+  assertEquals(listBefore.rooms[0].id, roomId);
+  assertEquals(listBefore.rooms[0].viewerCount, 0);
+
+  // Room page renders same-origin /video?token=v1... proxy URL cleanly
+  const roomHtmlRes = await handler(
+    new Request(`https://watch-out.workers.dev${roomUrl}`, { headers: { cookie: hostCookie } }),
+  );
+  assertEquals(roomHtmlRes.status, 200);
+  const roomHtml = await roomHtmlRes.text();
+  assertStringIncludes(roomHtml, 'src="/video?token=v1.');
+  assertStringIncludes(roomHtml, '"useVideoProxy":true');
+
+  // Extract ticket URL from /api/rooms/:id/stream-url and test 16MB streaming + 401 refresh
+  const streamMetaRes = await handler(
+    new Request(`https://watch-out.workers.dev/api/rooms/${roomId}/stream-url?key=${encodeURIComponent(key)}`),
+  );
+  const streamMeta = await streamMetaRes.json() as { url: string; proxied: boolean };
+  assertEquals(streamMeta.proxied, true);
+  assertMatch(streamMeta.url, /^\/video\?token=v1\./);
+
+  failVideo401Once = true;
+  const videoRes = await handler(
+    new Request(`https://watch-out.workers.dev${streamMeta.url}`, { headers: { Range: "bytes=0-99999999" } }),
+  );
+  assertEquals(videoRes.status, 206);
+  assertEquals(videoRes.headers.get("content-type"), "video/mp4");
+  assertEquals(driveRequests.at(-1)?.range, `bytes=0-${16 * 1024 * 1024 - 1}`);
+  assertEquals(driveRequests.at(-1)?.auth, "Bearer cf-tok-refreshed");
+  assertEquals(await videoRes.text(), "cf-video-bytes");
+
+  // Connect host + guest over WebSocket upgrade inside WatchRoomDO
+  const hostWsRes = await handler(
+    new Request(`https://watch-out.workers.dev/ws?roomId=${roomId}&key=${encodeURIComponent(key)}`, {
+      headers: { upgrade: "websocket", cookie: hostCookie },
+    }),
+  );
+  assertEquals(hostWsRes.headers.get("x-ws-upgraded"), "1");
+
+  const guestWsRes = await handler(
+    new Request(`https://watch-out.workers.dev/ws?roomId=${roomId}&key=${encodeURIComponent(key)}`, {
+      headers: { upgrade: "websocket" },
+    }),
+  );
+  assertEquals(guestWsRes.headers.get("x-ws-upgraded"), "1");
+  await Promise.all(pendingPromises.splice(0));
+
+  const sockets = roomSockets.get(roomId)!;
+  assertEquals(sockets.length, 2);
+  const [hostSock, guestSock] = sockets;
+  const guestInit = guestSock.sent.find((m) => m.type === "init") as { viewers?: unknown[] } | undefined;
+  assertEquals(guestInit?.viewers?.length ?? 0, 2);
+
+  // Guest renames, host plays, guest chats -> updates SQLite & RoomDirectoryDO
+  const roomCore = roomCores.get(roomId)!;
+  await roomCore.webSocketMessage(guestSock, JSON.stringify({ type: "rename", name: "Jihan" }));
+  await roomCore.webSocketMessage(hostSock, JSON.stringify({ type: "sync", action: "play", time: 42 }));
+  await roomCore.webSocketMessage(guestSock, JSON.stringify({ type: "chat", text: "Gas nonton!" }));
+  await Promise.all(pendingPromises.splice(0));
+
+  const midDirRes = await handler(
+    new Request("https://watch-out.workers.dev/api/rooms", { headers: { cookie: hostCookie } }),
+  );
+  const midDir = await midDirRes.json() as { rooms: Array<{ viewerCount: number; playing: boolean }> };
+  assertEquals(midDir.rooms[0].viewerCount, 2);
+  assertEquals(midDir.rooms[0].playing, true);
+
+  // Queue second movie via HTTP POST /api/rooms/:id/queue
+  const queueRes = await handler(
+    new Request(`https://watch-out.workers.dev/api/rooms/${roomId}/queue?key=${encodeURIComponent(key)}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ driveInput: "2CfMovieTwoId", actorName: "Jihan" }),
+    }),
+  );
+  assertEquals(queueRes.status, 201);
+
+  // SIMULATE DO HIBERNATION EVICTION: drop WatchRoomCore from RAM and reload fresh from SQLite!
+  roomCores.delete(roomId);
+  const wokenCore = makeWatchRoom(roomId);
+
+  // After waking from hibernation, heartbeat preserves play state & guest name attachment!
+  await wokenCore.webSocketMessage(guestSock, JSON.stringify({ type: "heartbeat" }));
+  const stateReply = guestSock.sent.at(-1) as { type: string; playing: boolean; currentTime: number } | undefined;
+  assertEquals(stateReply?.type, "state");
+  assertEquals(stateReply?.playing, true);
+  assertEquals(stateReply!.currentTime >= 42, true);
+
+  // Host triggers Next after waking -> plays queued Part 2.mp4 and updates directory title
+  await wokenCore.webSocketMessage(
+    hostSock,
+    JSON.stringify({ type: "next", currentFileId: "1CfMovieOneId" }),
+  );
+  await Promise.all(pendingPromises.splice(0));
+  const trackMsg = guestSock.sent.findLast((m) => m.type === "track") as
+    | { file: { name: string }; actor: string }
+    | undefined;
+  assertEquals(trackMsg?.file.name, "Part 2.mp4");
+  assertEquals(trackMsg?.actor, "Najmi");
+
+  // Guest leaves -> uses renamed attachment ("Jihan keluar dari room") and decrements directory viewerCount
+  await wokenCore.webSocketClose(guestSock);
+  guestSock.close();
+  const leaveMsg = hostSock.sent.findLast((m) => m.type === "chat") as
+    | { message: { text: string } }
+    | undefined;
+  assertEquals(leaveMsg?.message.text, "Jihan keluar dari room");
+
+  // Close room deletes SQLite & directory row cleanly without spurious leave notice
+  const delRes = await handler(
+    new Request(`https://watch-out.workers.dev/api/rooms/${roomId}`, {
+      method: "DELETE",
+      headers: { cookie: hostCookie },
+    }),
+  );
+  assertEquals(delRes.status, 200);
+  assertEquals(hostSock.closed, true);
+
+  const afterDirRes = await handler(
+    new Request("https://watch-out.workers.dev/api/rooms", { headers: { cookie: hostCookie } }),
+  );
+  const afterDir = await afterDirRes.json() as { rooms: unknown[] };
+  assertEquals(afterDir.rooms.length, 0);
 });

@@ -122,19 +122,20 @@ export async function listDriveVideos(
 }
 
 const STREAM_CHUNK_BYTES = 4 * 1024 * 1024;
+export const WORKER_CHUNK_BYTES = 16 * 1024 * 1024;
 
-/** Caps open-ended or large Range requests to 4 MB chunks to reduce round-trips within serverless limits. */
-export function buildBoundedRange(rawRange: string | null): string {
-  if (!rawRange) return `bytes=0-${STREAM_CHUNK_BYTES - 1}`;
+/** Caps open-ended or large Range requests to maxChunkBytes chunks to fit runtime limits smoothly. */
+export function buildBoundedRange(rawRange: string | null, maxChunkBytes = STREAM_CHUNK_BYTES): string {
+  if (!rawRange) return `bytes=0-${maxChunkBytes - 1}`;
   const m = rawRange.trim().match(/^bytes=(\d+)-(\d*)$/i);
   if (!m) return rawRange;
   const start = Number(m[1]);
   if (!Number.isFinite(start) || start < 0) return rawRange;
-  const maxEnd = start + STREAM_CHUNK_BYTES - 1;
+  const maxEnd = start + maxChunkBytes - 1;
   if (!m[2]) return `bytes=${start}-${maxEnd}`;
   const end = Number(m[2]);
   if (!Number.isFinite(end) || end < start) return rawRange;
-  return end - start + 1 > STREAM_CHUNK_BYTES ? `bytes=${start}-${maxEnd}` : rawRange;
+  return end - start + 1 > maxChunkBytes ? `bytes=${start}-${maxEnd}` : rawRange;
 }
 
 /** Streams a Google Drive video with bounded HTTP Range forwarding and 401 retry. */
@@ -144,8 +145,9 @@ export async function proxyDriveVideo(
   getToken: (forceRefresh?: boolean) => Promise<string | null>,
   fetchFn: typeof fetch = fetch,
   fallbackMimeType?: string,
+  maxChunkBytes = STREAM_CHUNK_BYTES,
 ): Promise<Response> {
-  const upstreamRange = buildBoundedRange(req.headers.get("range"));
+  const upstreamRange = buildBoundedRange(req.headers.get("range"), maxChunkBytes);
   const upstreamUrl =
     `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}` +
     `?alt=media&supportsAllDrives=true`;
@@ -188,7 +190,7 @@ export async function proxyDriveVideo(
   outHeaders.set("accept-ranges", "bytes");
   outHeaders.set("cache-control", "private, max-age=60");
 
-  return new Response(upstream.body, {
+  return new Response(req.method === "HEAD" ? null : upstream.body, {
     status: upstream.status,
     headers: outHeaders,
   });

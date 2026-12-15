@@ -1,0 +1,15 @@
+name = "watch-out"
+main = "src/cf_worker.ts"
+compatibility_date = "2026-11-01"
+
+[[durable_objects.bindings]]
+name = "WATCH_ROOM"
+class_name = "WatchRoomDO"
+
+[[durable_objects.bindings]]
+name = "ROOM_DIRECTORY"
+class_name = "RoomDirectoryDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["WatchRoomDO", "RoomDirectoryDO"]

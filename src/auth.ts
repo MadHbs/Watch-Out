@@ -225,6 +225,10 @@ export class SessionStore {
     return Boolean(this.config.clientId && this.config.clientSecret);
   }
 
+  getOAuthCredentials(): { clientId: string; clientSecret: string } {
+    return { clientId: this.config.clientId, clientSecret: this.config.clientSecret };
+  }
+
   isAppAuthConfigured(): boolean {
     return this.users.length > 0;
   }
