@@ -453,7 +453,8 @@ export function resolveRedisConfig(
 }
 
 if (import.meta.main) {
-  await loadDotEnv();
+  const isDenoDeploy = Boolean(Deno.env.get("DENO_DEPLOYMENT_ID"));
+  if (!isDenoDeploy) await loadDotEnv();
   const config: AuthConfig = {
     clientId: Deno.env.get("GOOGLE_CLIENT_ID") ?? "",
     clientSecret: Deno.env.get("GOOGLE_CLIENT_SECRET") ?? "",
@@ -478,5 +479,9 @@ if (import.meta.main) {
     ),
     videoProxy: videoProxyUrl ? { url: videoProxyUrl, secret: videoProxySecret } : undefined,
   });
-  Deno.serve({ port }, handler);
+  if (isDenoDeploy && !Deno.env.get("PORT")) {
+    Deno.serve(handler);
+  } else {
+    Deno.serve({ port }, handler);
+  }
 }
