@@ -1215,6 +1215,11 @@ Deno.test("Cloudflare Workers + Durable Objects run rooms, WebSocket hibernation
 
   const handler = createCloudflareHandler(env, mockFetch);
 
+  // Public HTTP requests are automatically redirected to HTTPS (preserving path & query).
+  const httpRedirectRes = await handler(new Request("http://watchout.my.id/r/demo?key=secret123"));
+  assertEquals(httpRedirectRes.status, 301);
+  assertEquals(httpRedirectRes.headers.get("location"), "https://watchout.my.id/r/demo?key=secret123");
+
   // Login + OAuth flow through stateless Worker handler
   const loginRes = await handler(
     new Request("https://watch-out.workers.dev/auth/login", {

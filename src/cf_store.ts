@@ -660,6 +660,18 @@ export function createCloudflareHandler(
     const url = new URL(req.url);
     const { pathname } = url;
 
+    const xfProto = req.headers.get("x-forwarded-proto")?.split(",")[0].trim();
+    const isLocalHost = url.hostname === "localhost" || url.hostname === "127.0.0.1" ||
+      url.hostname === "::1" || url.hostname === "do.internal";
+    if (url.protocol === "http:" && xfProto !== "https" && !isLocalHost) {
+      const httpsUrl = new URL(req.url);
+      httpsUrl.protocol = "https:";
+      return Response.redirect(
+        httpsUrl.toString(),
+        req.method === "GET" || req.method === "HEAD" ? 301 : 308,
+      );
+    }
+
     if (!secret && !pathname.startsWith("/logo") && !pathname.startsWith("/icon") && pathname !== "/manifest.webmanifest" && pathname !== "/sw.js" && pathname !== "/health") {
       if (pathname === "/" && req.method === "GET") {
         // Let home page render clear missing-config banner if SESSION_SECRET wasn't added yet.
