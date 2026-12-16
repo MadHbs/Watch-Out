@@ -234,8 +234,11 @@ export class SessionStore {
   }
 
   verifyAppCredentials(username: string, password: string): string | null {
+    const normalized = username.trim().toLowerCase();
     for (const user of this.users) {
-      if (timingSafeEqual(username, user.username) && timingSafeEqual(password, user.password)) {
+      const sameUser = timingSafeEqual(normalized, user.username.toLowerCase());
+      const samePass = timingSafeEqual(password, user.password);
+      if (sameUser && samePass) {
         return user.username;
       }
     }

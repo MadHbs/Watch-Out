@@ -271,12 +271,12 @@ Deno.test("app login gates dashboard and Google OAuth ?next=picker redirects to 
   );
   assertEquals(badLogin.status, 401);
 
-  // Valid multi-user login returns wo_app cookie.
+  // Valid multi-user login (case-insensitive username) returns wo_app cookie.
   const okLogin = await handler(
     new Request("http://localhost/auth/login", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ username: "Jihan", password: "pass-j" }),
+      body: JSON.stringify({ username: "jihan", password: "pass-j" }),
     }),
   );
   assertEquals(okLogin.status, 200);

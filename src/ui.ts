@@ -665,7 +665,7 @@ export function renderHomePage(opts: {
           <form id="login-form" style="display:grid; gap:14px;">
             <div>
               <label class="label" for="username">Username</label>
-              <input id="username" class="input" type="text" required autocomplete="username" enterkeyhint="next" placeholder="Masukkan username" />
+              <input id="username" class="input" type="text" required autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" placeholder="Masukkan username" />
             </div>
             <div>
               <label class="label" for="password">Password</label>
