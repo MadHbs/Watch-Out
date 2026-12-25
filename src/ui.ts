@@ -2071,93 +2071,184 @@ export function renderRoomPage(opts: {
   const videoSrc = opts.streamUrl || localSrc;
 
   const headerRight = `
-    ${opts.inviteUrl ? `<button id="copy-btn" class="btn btn-primary" type="button">Salin Link</button>` : ""}
-    ${opts.isCreator ? `<button id="close-room-btn" class="btn btn-danger" type="button">Tutup Room</button>` : ""}
+    ${opts.inviteUrl
+      ? `<button id="copy-btn" class="btn btn-primary room-hdr-btn" type="button" aria-label="Salin link undangan room">
+           <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+             <path d="M6.5 9.5l3-3M5 11a3 3 0 010-4.2l1.6-1.6a3 3 0 014.2 4.2M11 5a3 3 0 010 4.2L9.4 10.8a3 3 0 01-4.2-4.2" />
+           </svg>
+           <span id="copy-btn-label" class="room-hdr-label">Salin Link</span>
+         </button>`
+      : ""}
+    ${opts.isCreator
+      ? `<button id="close-room-btn" class="btn btn-danger room-hdr-btn" type="button" aria-label="Tutup room untuk semua penonton">
+           <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+             <path d="M4 4l8 8M12 4l-8 8" />
+           </svg>
+           <span class="room-hdr-label">Tutup Room</span>
+         </button>`
+      : ""}
   `;
 
   const roomCss = `
-    .room-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-end;
-      gap: 12px;
-      flex-wrap: wrap;
-      margin-bottom: 14px;
+    body.room-cinema {
+      background: #050507;
+      padding-bottom: max(18px, env(safe-area-inset-bottom));
+    }
+    body.room-cinema .app-header {
+      background: rgba(5, 5, 7, 0.92);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    }
+    body.room-cinema .header-inner {
+      min-height: 52px;
+      padding-top: 6px;
+      padding-bottom: 6px;
+    }
+    .room-hdr-btn {
+      min-height: 38px;
+      padding: 7px 12px;
+      font-size: 13px;
+    }
+    @media (max-width: 440px) {
+      body.room-cinema .brand span:last-child { display: none; }
+      .room-hdr-btn { padding: 7px 10px; font-size: 12px; }
+    }
+    .room-wrap {
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: 0 max(14px, env(safe-area-inset-right)) 20px max(14px, env(safe-area-inset-left));
     }
     .room-layout {
       display: grid;
       grid-template-columns: minmax(0, 1fr);
-      gap: 16px;
+      gap: 12px;
       align-items: start;
     }
-    .room-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; animation: fadeIn 360ms var(--ease); }
-    body.fs-lock .room-main { animation: none; }
-    .room-rail {
+    .room-main {
       display: grid;
       grid-template-columns: minmax(0, 1fr);
-      gap: 14px;
+      gap: 10px;
       min-width: 0;
-      animation: stageIn 460ms var(--ease) 70ms backwards;
     }
-    .rail-tabs {
+    .room-head {
       display: flex;
-      gap: 16px;
-      border-bottom: 1px solid var(--border);
-      margin-bottom: 4px;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 0 2px;
+      min-width: 0;
     }
-    .rail-tab {
-      min-height: 44px;
-      padding: 8px 4px;
-      border: 0;
-      border-bottom: 2px solid transparent;
-      background: transparent;
-      color: var(--muted);
-      font-family: inherit;
-      font-size: 14px;
-      font-weight: 600;
-      transition: color 200ms var(--ease), border-color 200ms var(--ease);
+    .room-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      flex: 1 1 auto;
     }
-    .rail-tab[aria-selected="true"] {
-      color: var(--text);
-      border-bottom-color: var(--primary);
+    .room-title {
+      font-size: clamp(16px, 2.5vw, 22px);
+      font-weight: 800;
+      letter-spacing: -0.015em;
+      color: #FFFFFF;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
     }
-    @media (max-width: 1079px) {
-      .rail-panel[hidden] { display: none; }
+    .room-viewer-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      color: #D9DCE6;
+      font-size: 11px;
+      font-weight: 700;
+      flex-shrink: 0;
+      white-space: nowrap;
     }
-    @media (min-width: 1080px) {
-      .room-layout { grid-template-columns: minmax(0, 1fr) 360px; }
-      .rail-tabs { display: none; }
-      .rail-panel[hidden] { display: block; }
+    .room-viewer-chip::before {
+      content: "";
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--tertiary);
+      box-shadow: 0 0 8px rgba(74, 222, 128, 0.65);
+    }
+
+    /* Sticky cinema stage on mobile portrait so video stays visible while chatting */
+    .player-stage {
+      display: grid;
+      gap: 8px;
+      min-width: 0;
     }
     .player-shell {
       position: relative;
       background: #000000;
-      border-radius: 16px;
-      border: 1px solid #3A1D26;
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+      border-radius: var(--radius-md);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.78);
+      overflow: hidden;
     }
     video {
       width: 100%;
       aspect-ratio: 16 / 9;
-      max-height: 72dvh;
+      max-height: 74dvh;
       display: block;
       background: #000000;
       border-radius: 15px;
+    }
+    @media (max-width: 1079px) {
+      .room-head { order: 2; padding: 2px 0 0; }
+      .player-stage {
+        order: 1;
+        position: sticky;
+        top: calc(52px + env(safe-area-inset-top));
+        z-index: 24;
+        margin-inline: calc(max(14px, env(safe-area-inset-left)) * -1);
+        padding: 0 0 8px;
+        background: #050507;
+      }
+      .player-shell {
+        border-radius: 0;
+        border-left: 0;
+        border-right: 0;
+        border-top: 0;
+        box-shadow: 0 12px 28px rgba(0, 0, 0, 0.72);
+      }
+      .player-shell video { border-radius: 0; max-height: 44dvh; }
+      .sync-bar {
+        margin-inline: max(12px, env(safe-area-inset-left));
+      }
     }
     .player-shell.is-fs video {
       border-radius: 0;
     }
     video::-webkit-media-controls-fullscreen-button { display: none; }
+
     .fs-enter-btn {
       position: absolute;
       top: 12px;
       right: 12px;
-      z-index: 4;
-      background: rgba(12, 12, 16, 0.8);
-      border-color: rgba(255, 255, 255, 0.3);
+      z-index: 5;
+      min-height: 38px;
+      padding: 6px 12px;
+      font-size: 12px;
+      border-radius: 999px;
+      background: rgba(10, 10, 14, 0.74);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.22);
       color: #FFFFFF;
+      will-change: transform, opacity;
     }
-    .fs-enter-btn:hover:not(:disabled) { background: rgba(24, 24, 32, 0.92); border-color: #FFFFFF; }
+    .fs-enter-btn:hover:not(:disabled) {
+      background: rgba(24, 24, 34, 0.92);
+      border-color: rgba(255, 255, 255, 0.55);
+    }
     .player-shell.is-fs .fs-enter-btn { display: none; }
     .player-shell.is-fs {
       position: fixed;
@@ -2187,9 +2278,7 @@ export function renderRoomPage(opts: {
     }
     .player-shell.is-fs.fs-rotated video { max-height: 100%; }
     .player-shell.is-fs.fs-rotated .fs-bar {
-      top: 12px;
-      left: max(16px, env(safe-area-inset-top));
-      right: max(16px, env(safe-area-inset-bottom));
+      padding: 12px max(16px, env(safe-area-inset-bottom)) 24px max(16px, env(safe-area-inset-top));
     }
     .player-shell.is-fs.fs-rotated .fs-chat-drawer {
       top: 64px;
@@ -2199,75 +2288,272 @@ export function renderRoomPage(opts: {
     }
     body.fs-lock { overflow: hidden; }
     body.fs-lock .app-header { display: none; }
+
     .fs-bar {
       display: none;
       position: absolute;
-      top: max(12px, env(safe-area-inset-top));
-      left: max(12px, env(safe-area-inset-left));
-      right: max(12px, env(safe-area-inset-right));
+      top: 0;
+      left: 0;
+      right: 0;
+      padding: max(12px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 28px max(14px, env(safe-area-inset-left));
+      background: linear-gradient(180deg, rgba(5, 5, 8, 0.82) 0%, rgba(5, 5, 8, 0.36) 62%, rgba(5, 5, 8, 0) 100%);
       z-index: 6;
       justify-content: space-between;
       align-items: center;
       gap: 10px;
       pointer-events: none;
+      will-change: transform, opacity;
     }
     .player-shell.is-fs .fs-bar { display: flex; }
+    .fs-bar-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .fs-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: rgba(255, 255, 255, 0.9);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 34vw;
+      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.75);
+    }
+    @media (max-width: 560px) { .fs-title { display: none; } }
     .fs-ctrl-btn {
       pointer-events: auto;
-      background: rgba(12, 12, 16, 0.78);
-      border: 1px solid rgba(255, 255, 255, 0.28);
+      min-height: 40px;
+      padding: 7px 13px;
+      border-radius: 999px;
+      background: rgba(12, 12, 18, 0.72);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.22);
       color: #FFFFFF;
+      font-size: 13px;
     }
-    .fs-ctrl-btn:hover:not(:disabled) { background: rgba(24, 24, 32, 0.92); border-color: #FFFFFF; }
+    .fs-ctrl-btn:hover:not(:disabled) { background: rgba(26, 26, 36, 0.92); border-color: #FFFFFF; }
     .fs-ctrl-btn[aria-expanded="true"] {
       background: var(--primary);
       border-color: var(--primary);
     }
     .fs-clock {
       pointer-events: none;
-      padding: 6px 10px;
+      padding: 6px 12px;
       border-radius: 999px;
-      background: rgba(12, 12, 16, 0.78);
-      border: 1px solid rgba(255, 255, 255, 0.24);
-      color: #F4F4F6;
+      background: rgba(10, 10, 15, 0.72);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #F5F5F7;
       font-size: 12px;
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
     }
-    .sync-clock {
-      margin-top: 6px;
+
+    /* Compact 1-Row Cinema Sync Bar */
+    .sync-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 14px;
+      border-radius: var(--radius-md);
+      background: #111117;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      min-width: 0;
+    }
+    .sync-bar-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+    @keyframes dotPulse {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.38); opacity: 0.45; }
+    }
+    .sync-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #FBBF24;
+      box-shadow: 0 0 10px rgba(251, 191, 36, 0.65);
+      flex-shrink: 0;
+      animation: dotPulse 1.6s var(--ease) infinite;
+    }
+    .sync-dot.is-synced {
+      background: var(--tertiary);
+      box-shadow: 0 0 10px rgba(74, 222, 128, 0.65);
+      animation: none;
+    }
+    .sync-dot.is-paused {
+      background: #94A3B8;
+      box-shadow: none;
+      animation: none;
+    }
+    .sync-dot.is-buffering {
+      background: #FBBF24;
+      box-shadow: 0 0 10px rgba(251, 191, 36, 0.7);
+      animation: dotPulse 1.3s var(--ease) infinite;
+    }
+    .sync-dot.is-error {
+      background: var(--primary);
+      box-shadow: 0 0 12px rgba(229, 9, 20, 0.8);
+      animation: dotPulse 1.1s var(--ease) infinite;
+    }
+    .sync-info {
+      min-width: 0;
+      display: grid;
+      gap: 1px;
+    }
+    .sync-status-text {
       font-size: 13px;
+      font-weight: 700;
+      color: #F5F5F7;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .sync-clock {
+      font-size: 12px;
       color: var(--tertiary);
       font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
+    .sync-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .sync-btn {
+      min-height: 38px;
+      padding: 6px 12px;
+      font-size: 13px;
+    }
+    @media (max-width: 480px) {
+      .sync-bar { padding: 8px 11px; gap: 8px; }
+      .sync-status-text { font-size: 12px; }
+      .sync-clock { font-size: 11px; }
+      .sync-btn-label { display: none; }
+      .sync-btn-icon-only { width: 38px; padding: 0; }
+    }
+
+    /* Unified Right Rail (Chat / Queue / Penonton Tabs) */
+    .room-rail {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      border-radius: var(--radius-md);
+      background: #111117;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      overflow: hidden;
+    }
+    .rail-tabs {
+      position: relative;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(255, 255, 255, 0.02);
+    }
+    .rail-tab {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 46px;
+      padding: 10px 6px;
+      border: 0;
+      border-bottom: 2px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      white-space: nowrap;
+      transition: color 200ms var(--ease), border-color 200ms var(--ease), background-color 200ms var(--ease);
+    }
+    .rail-tab:hover { color: #FFFFFF; background: rgba(255, 255, 255, 0.03); }
+    .rail-tab[aria-selected="true"] {
+      color: #FFFFFF;
+      border-bottom-color: var(--primary);
+      background: rgba(229, 9, 20, 0.07);
+    }
+    .tab-badge {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      min-width: 18px;
+      height: 18px;
+      padding: 0 5px;
+      border-radius: 999px;
+      background: var(--primary);
+      color: #FFFFFF;
+      font-size: 10px;
+      font-weight: 800;
+      line-height: 1;
+    }
+    .tab-badge.is-visible { display: inline-flex; }
+    .tab-count {
+      font-size: 11px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .rail-tab[aria-selected="true"] .tab-count { color: #FECDD3; }
+    .rail-panel {
+      background: transparent;
+      border: 0;
+      border-radius: 0;
+      padding: 14px;
+      min-width: 0;
+    }
+    .rail-panel[hidden] { display: none; }
+
+    @media (min-width: 1080px) {
+      .room-wrap { padding: 14px max(24px, env(safe-area-inset-right)) 28px max(24px, env(safe-area-inset-left)); }
+      .room-layout { grid-template-columns: minmax(0, 1fr) 372px; gap: 18px; }
+      .room-rail {
+        position: sticky;
+        top: calc(64px + env(safe-area-inset-top));
+        max-height: calc(100dvh - 84px);
+      }
+      .chat-list { height: clamp(380px, calc(100dvh - 208px), 560px); }
+    }
+
     .fs-chat-drawer {
       display: none;
       opacity: 0;
       visibility: hidden;
       pointer-events: none;
       position: absolute;
-      top: calc(max(12px, env(safe-area-inset-top)) + 54px);
+      top: calc(max(12px, env(safe-area-inset-top)) + 52px);
       right: max(12px, env(safe-area-inset-right));
       width: min(350px, calc(100vw - 24px - env(safe-area-inset-left) - env(safe-area-inset-right)));
-      max-height: calc(100dvh - max(12px, env(safe-area-inset-top)) - max(12px, env(safe-area-inset-bottom)) - 134px);
+      max-height: calc(100dvh - max(12px, env(safe-area-inset-top)) - max(12px, env(safe-area-inset-bottom)) - 128px);
       z-index: 7;
       flex-direction: column;
       gap: 10px;
       padding: 12px;
-      border-radius: 16px;
-      background: rgba(12, 12, 16, 0.72);
-      backdrop-filter: blur(10px);
-      border: 1px solid rgba(255, 255, 255, 0.24);
+      border-radius: var(--radius-md);
+      background: rgba(12, 12, 18, 0.78);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.2);
       color: #FFFFFF;
-      transform: translateY(-10px) scale(0.97);
-      transition: opacity 260ms var(--ease), transform 260ms var(--ease), visibility 260ms var(--ease);
+      will-change: transform, opacity;
     }
     .player-shell.is-fs .fs-chat-drawer { display: flex; }
     .player-shell.is-fs .fs-chat-drawer.is-open {
       opacity: 1;
       visibility: visible;
       pointer-events: auto;
-      transform: translateY(0) scale(1);
     }
     .fs-chat-list {
       flex: 1 1 auto;
@@ -2288,7 +2574,9 @@ export function renderRoomPage(opts: {
       align-items: center;
       justify-content: center;
       padding: 16px;
-      background: rgba(9, 9, 13, 0.84);
+      background: rgba(5, 5, 8, 0.84);
+      backdrop-filter: blur(6px);
+      z-index: 8;
     }
     .viewer-list { list-style: none; padding: 0; margin: 12px 0 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
     .viewer-item {
@@ -2296,10 +2584,10 @@ export function renderRoomPage(opts: {
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 8px 12px;
-      border-radius: 10px;
-      background: var(--surface-low);
-      border: 1px solid var(--border);
+      padding: 9px 12px;
+      border-radius: var(--radius-sm);
+      background: #171720;
+      border: 1px solid rgba(255, 255, 255, 0.07);
       font-size: 14px;
     }
     .dot {
@@ -2311,29 +2599,32 @@ export function renderRoomPage(opts: {
       flex-shrink: 0;
     }
     .chat-list {
-      height: 270px;
+      height: clamp(230px, 34dvh, 360px);
       overflow-y: auto;
       display: flex;
       flex-direction: column;
       gap: 8px;
-      margin: 12px 0;
+      margin: 0 0 10px;
       padding: 10px;
-      border-radius: 14px;
-      background: var(--surface-low);
-      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: #0A0A0F;
+      border: 1px solid rgba(255, 255, 255, 0.07);
+    }
+    @media (min-width: 1080px) {
+      .chat-list { height: clamp(420px, calc(100dvh - 235px), 600px); }
     }
     .chat-msg {
       display: flex;
       flex-direction: column;
       gap: 4px;
-      max-width: 84%;
+      max-width: 85%;
       min-width: 110px;
       font-size: 14px;
       word-break: break-word;
       padding: 8px 11px;
       border-radius: 14px;
-      background: var(--surface-high);
-      border: 1px solid rgba(255, 255, 255, 0.08);
+      background: #1B1B24;
+      border: 1px solid rgba(255, 255, 255, 0.07);
       transition: outline-color 220ms var(--ease);
     }
     .chat-msg.is-other {
@@ -2343,35 +2634,35 @@ export function renderRoomPage(opts: {
     .chat-msg.is-me {
       align-self: flex-end;
       border-bottom-right-radius: 4px;
-      background: linear-gradient(145deg, #7A1024 0%, #520B18 100%);
-      border-color: rgba(244, 63, 94, 0.42);
+      background: linear-gradient(145deg, #8B0D1C 0%, #590914 100%);
+      border-color: rgba(229, 9, 20, 0.45);
       color: #FFFFFF;
     }
     .fs-chat-drawer .chat-msg.is-other {
-      background: rgba(24, 24, 34, 0.84);
+      background: rgba(24, 24, 34, 0.86);
     }
     .fs-chat-drawer .chat-msg.is-me {
-      background: rgba(159, 18, 57, 0.82);
+      background: rgba(168, 12, 30, 0.84);
     }
-    .chat-msg.is-live { animation: msgIn 240ms var(--ease) both; }
+    .chat-msg.is-live { animation: msgIn 220ms var(--ease) both; }
     .chat-msg.is-flash { outline: 2px solid #FB7185; outline-offset: 1px; }
     .chat-msg.is-system {
       align-self: center;
       max-width: 94%;
       min-width: 0;
       flex-direction: row;
-      background: rgba(110, 231, 183, 0.1);
-      border: 1px solid rgba(110, 231, 183, 0.28);
+      background: rgba(74, 222, 128, 0.1);
+      border: 1px solid rgba(74, 222, 128, 0.24);
       border-radius: 999px;
       justify-content: center;
       align-items: center;
       gap: 8px;
-      padding: 5px 12px;
+      padding: 4px 12px;
       font-size: 12px;
       color: var(--tertiary);
     }
     .fs-chat-drawer .chat-msg.is-system {
-      background: rgba(6, 78, 59, 0.62);
+      background: rgba(6, 78, 59, 0.65);
       color: #BBF7D0;
     }
     .chat-meta {
@@ -2421,7 +2712,7 @@ export function renderRoomPage(opts: {
       gap: 8px;
       padding: 7px 10px;
       margin-bottom: 8px;
-      border-radius: 10px;
+      border-radius: var(--radius-sm);
       border-left: 3px solid var(--primary);
       background: rgba(255, 255, 255, 0.07);
       font-size: 12px;
@@ -2430,11 +2721,11 @@ export function renderRoomPage(opts: {
     .chat-reply-bar-text strong { color: #FECDD3; font-size: 11px; }
     .chat-reply-bar-text span { color: #E5E7EB; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .chat-reply-cancel {
-      min-width: 44px;
-      min-height: 44px;
+      min-width: 40px;
+      min-height: 40px;
       padding: 0 10px;
       border: 0;
-      border-radius: 10px;
+      border-radius: 8px;
       background: transparent;
       color: #F4F4F6;
       font-size: 16px;
@@ -2447,12 +2738,12 @@ export function renderRoomPage(opts: {
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 8px 10px;
-      border-radius: 10px;
-      background: var(--surface-low);
-      border: 1px solid var(--border);
+      padding: 9px 10px;
+      border-radius: var(--radius-sm);
+      background: #171720;
+      border: 1px solid rgba(255, 255, 255, 0.07);
     }
-    .queue-btn { min-height: 44px; min-width: 44px; padding: 8px 14px; font-size: 12px; }
+    .queue-btn { min-height: 38px; min-width: 40px; padding: 6px 12px; font-size: 12px; }
     ${MODAL_CSS}
     .modal-card-sm { max-width: 420px; height: auto; min-height: 0; }
   `;
@@ -2463,109 +2754,127 @@ export function renderRoomPage(opts: {
   ${pwaHead(`${opts.fileName} | Watch-Out`)}
   <style>${BASE_CSS}${roomCss}</style>
 </head>
-<body>
+<body class="room-cinema">
   ${APP_LOADER_HTML}
   ${headerShell(headerRight)}
-  <main class="wrap">
-    <div class="room-head">
-      <div style="min-width:0;">
-        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-          <span class="tag tag-crimson mono">ROOM PRIVAT</span>
-          <span id="viewer-pill" class="tag tag-mint mono">0 PENONTON</span>
-        </div>
-        <h1 id="room-title" style="margin-top:8px; font-size: clamp(20px, 3vw, 28px); overflow-wrap:anywhere;">${escHtml(opts.fileName)}</h1>
-      </div>
-    </div>
-
+  <main class="room-wrap">
     <div class="room-layout">
       <div class="room-main">
-        <div id="player-shell" class="player-shell">
-          <video id="player" controls playsinline webkit-playsinline preload="auto" src="${escHtml(videoSrc)}"></video>
-
-          <button id="fs-enter-btn" class="btn fs-enter-btn" type="button" aria-label="Masuk mode layar penuh">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
-              <path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" />
-            </svg>
-            <span>Layar Penuh</span>
-          </button>
-
-          <div class="fs-bar">
-            <button id="fs-back-btn" class="btn fs-ctrl-btn" type="button" aria-label="Keluar dari mode layar penuh">
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-                <path d="M10 3L5 8l5 5" />
-              </svg>
-              <span>Kembali</span>
-            </button>
-            <span id="fs-clock" class="fs-clock mono" aria-label="Waktu film realtime">00:00</span>
-            <button id="fs-chat-btn" class="btn fs-ctrl-btn" type="button" aria-expanded="false" aria-controls="fs-chat-drawer">
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
-                <path d="M2.5 3.5h11v7.5H6l-3.5 2.5V3.5z" />
-              </svg>
-              <span id="fs-chat-label">Chat</span>
-            </button>
+        <div class="room-head js-room-el">
+          <div class="room-title-wrap">
+            <h1 id="room-title" class="room-title" title="${escHtml(opts.fileName)}">${escHtml(opts.fileName)}</h1>
           </div>
-
-          <section id="fs-chat-drawer" class="fs-chat-drawer" aria-label="Window chat layar penuh">
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-              <strong style="font-size:15px;">Chat Room</strong>
-              <button id="fs-chat-close" class="btn fs-ctrl-btn" type="button" aria-label="Tutup window chat">Tutup</button>
-            </div>
-            <div id="fs-chat-list" class="fs-chat-list">
-              <div id="fs-chat-empty" style="color:#E5E7EB; font-size:13px;">Belum ada pesan.</div>
-            </div>
-            <div id="fs-chat-reply-bar" class="chat-reply-bar" aria-live="polite">
-              <div class="chat-reply-bar-text">
-                <strong id="fs-reply-sender"></strong>
-                <span id="fs-reply-text"></span>
-              </div>
-              <button id="fs-reply-cancel" class="chat-reply-cancel" type="button" aria-label="Batal balas chat">×</button>
-            </div>
-            <form id="fs-chat-form" style="display:flex; gap:8px;">
-              <label class="sr-only" for="fs-chat-input">Balas chat</label>
-              <input id="fs-chat-input" class="input" type="text" enterkeyhint="send" maxlength="500" placeholder="Balas chat..." autocomplete="off" style="background: rgba(9, 9, 13, 0.78); flex: 1 1 auto;" />
-              <button class="btn btn-primary" type="submit">Kirim</button>
-            </form>
-          </section>
-
-          <div id="autoplay-gate" class="autoplay-gate">
-            <button id="unlock-btn" class="btn btn-primary" type="button">Ketuk untuk Gabung dan Sinkronkan</button>
-          </div>
+          <span id="viewer-pill" class="room-viewer-chip mono">0 penonton</span>
         </div>
 
-        <section class="card" aria-labelledby="sync-heading">
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
-            <div>
-              <h2 id="sync-heading" class="mono" style="font-size:12px; color:var(--muted); font-weight:600;">STATUS SINKRONISASI</h2>
-              <div id="sync-status" style="font-weight:600; margin-top:4px;" aria-live="polite">Menghubungkan ke room...</div>
-              <div id="video-clock" class="sync-clock mono">00:00</div>
+        <div class="player-stage js-room-el">
+          <div id="player-shell" class="player-shell">
+            <video id="player" controls playsinline webkit-playsinline preload="auto" src="${escHtml(videoSrc)}"></video>
+
+            <button id="fs-enter-btn" class="btn fs-enter-btn" type="button" aria-label="Masuk mode layar penuh">
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" />
+              </svg>
+              <span>Layar Penuh</span>
+            </button>
+
+            <div id="fs-bar" class="fs-bar">
+              <div class="fs-bar-left">
+                <button id="fs-back-btn" class="btn fs-ctrl-btn" type="button" aria-label="Keluar dari mode layar penuh">
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+                    <path d="M10 3L5 8l5 5" />
+                  </svg>
+                  <span>Kembali</span>
+                </button>
+                <span id="fs-title" class="fs-title">${escHtml(opts.fileName)}</span>
+              </div>
+              <span id="fs-clock" class="fs-clock mono" aria-label="Waktu film realtime">00:00</span>
+              <button id="fs-chat-btn" class="btn fs-ctrl-btn" type="button" aria-expanded="false" aria-controls="fs-chat-drawer">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                  <path d="M2.5 3.5h11v7.5H6l-3.5 2.5V3.5z" />
+                </svg>
+                <span id="fs-chat-label">Chat</span>
+              </button>
             </div>
-            <div style="display:flex; gap:8px; flex-wrap:wrap;">
-              <button id="next-btn" class="btn btn-primary" type="button" disabled aria-label="Putar film berikutnya di queue">
+
+            <section id="fs-chat-drawer" class="fs-chat-drawer" aria-label="Window chat layar penuh">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                <strong style="font-size:14px;">Chat Room</strong>
+                <button id="fs-chat-close" class="btn fs-ctrl-btn" type="button" style="min-height:34px; padding:4px 10px; font-size:12px;" aria-label="Tutup window chat">Tutup</button>
+              </div>
+              <div id="fs-chat-list" class="fs-chat-list">
+                <div id="fs-chat-empty" style="color:#D1D5DB; font-size:13px;">Belum ada pesan.</div>
+              </div>
+              <div id="fs-chat-reply-bar" class="chat-reply-bar" aria-live="polite">
+                <div class="chat-reply-bar-text">
+                  <strong id="fs-reply-sender"></strong>
+                  <span id="fs-reply-text"></span>
+                </div>
+                <button id="fs-reply-cancel" class="chat-reply-cancel" type="button" aria-label="Batal balas chat">×</button>
+              </div>
+              <form id="fs-chat-form" style="display:flex; gap:8px;">
+                <label class="sr-only" for="fs-chat-input">Balas chat</label>
+                <input id="fs-chat-input" class="input" type="text" enterkeyhint="send" maxlength="500" placeholder="Balas chat..." autocomplete="off" style="background: rgba(9, 9, 13, 0.82); flex: 1 1 auto; min-height:42px;" />
+                <button class="btn btn-primary" type="submit" style="min-height:42px; padding:8px 14px;">Kirim</button>
+              </form>
+            </section>
+
+            <div id="autoplay-gate" class="autoplay-gate">
+              <button id="unlock-btn" class="btn btn-white" type="button" style="padding:12px 22px; font-size:15px;">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                  <path d="M3.5 2.2v11.6L13.5 8 3.5 2.2z" />
+                </svg>
+                <span>Ketuk untuk Gabung & Sinkronkan</span>
+              </button>
+            </div>
+          </div>
+
+          <section class="sync-bar" aria-label="Status sinkronisasi dan kontrol antrean">
+            <div class="sync-bar-left">
+              <span id="sync-dot" class="sync-dot is-buffering" aria-hidden="true"></span>
+              <div class="sync-info">
+                <div id="sync-status" class="sync-status-text" aria-live="polite">Menghubungkan ke room...</div>
+                <div id="video-clock" class="sync-clock mono">00:00</div>
+              </div>
+            </div>
+            <div class="sync-actions">
+              <button id="next-btn" class="btn btn-primary sync-btn" type="button" disabled aria-label="Putar film berikutnya di queue" title="Putar film berikutnya">
                 <span>Next</span>
-                <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
                   <path d="M3 2.5v11l7-5.5-7-5.5zM11 2.5h2v11h-2z" />
                 </svg>
               </button>
-              <button id="resync-btn" class="btn" type="button">Sinkronkan Ulang</button>
+              <button id="resync-btn" class="btn btn-ghost sync-btn sync-btn-icon-only" type="button" aria-label="Sinkronkan ulang pemutar" title="Sinkronkan ulang">
+                <svg id="resync-icon" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                  <path d="M13.5 8a5.5 5.5 0 11-1.4-3.7M13.5 2.5v3h-3" />
+                </svg>
+                <span class="sync-btn-label">Sinkron</span>
+              </button>
             </div>
-          </div>
-          <p class="muted" style="margin:12px 0 0;">
-            Saat salah satu penonton menekan pause, play, atau menggeser durasi, pemutar semua penonton lain ikut tersinkron.
-          </p>
-        </section>
+          </section>
+        </div>
       </div>
 
-      <aside class="room-rail" aria-label="Chat, queue, dan daftar penonton">
+      <aside class="room-rail js-room-el" aria-label="Chat, queue, dan daftar penonton">
         <div class="rail-tabs" role="tablist">
-          <button id="tab-chat" class="rail-tab" type="button" role="tab" aria-selected="true" aria-controls="panel-chat">Chat Room</button>
-          <button id="tab-queue" class="rail-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-queue">Queue (<span id="queue-tab-count">0</span>)</button>
-          <button id="tab-viewers" class="rail-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-viewers">Penonton (<span id="viewer-tab-count">0</span>)</button>
+          <button id="tab-chat" class="rail-tab" type="button" role="tab" aria-selected="true" aria-controls="panel-chat">
+            <span>Chat</span>
+            <span id="chat-tab-badge" class="tab-badge mono" aria-live="polite">0</span>
+          </button>
+          <button id="tab-queue" class="rail-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-queue">
+            <span>Queue</span>
+            <span id="queue-tab-count" class="tab-count mono">0</span>
+          </button>
+          <button id="tab-viewers" class="rail-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-viewers">
+            <span>Penonton</span>
+            <span id="viewer-tab-count" class="tab-count mono">0</span>
+          </button>
         </div>
 
-        <section id="panel-chat" class="card rail-panel" role="tabpanel" aria-labelledby="chat-heading">
-          <h2 id="chat-heading" style="font-size:16px;">Chat Room</h2>
+        <section id="panel-chat" class="rail-panel" role="tabpanel" aria-labelledby="tab-chat">
+          <h2 class="sr-only">Chat Room</h2>
           <div id="chat-list" class="chat-list">
-            <div id="chat-empty" class="muted">Belum ada pesan. Mulai obrolan di sini.</div>
+            <div id="chat-empty" class="muted" style="font-size:13px;">Belum ada pesan. Mulai obrolan di sini.</div>
           </div>
           <div id="chat-reply-bar" class="chat-reply-bar" aria-live="polite">
             <div class="chat-reply-bar-text">
@@ -2576,38 +2885,38 @@ export function renderRoomPage(opts: {
           </div>
           <form id="chat-form" style="display:flex; gap:8px;">
             <label class="sr-only" for="chat-input">Tulis pesan chat</label>
-            <input id="chat-input" class="input" type="text" enterkeyhint="send" maxlength="500" placeholder="Tulis pesan..." autocomplete="off" style="flex:1 1 auto;" />
-            <button class="btn btn-primary" type="submit">Kirim</button>
+            <input id="chat-input" class="input" type="text" enterkeyhint="send" maxlength="500" placeholder="Tulis pesan..." autocomplete="off" style="flex:1 1 auto; min-height:44px;" />
+            <button class="btn btn-primary" type="submit" style="min-height:44px; padding:8px 16px;">Kirim</button>
           </form>
         </section>
 
-        <section id="panel-queue" class="card rail-panel" role="tabpanel" aria-labelledby="queue-heading" hidden>
+        <section id="panel-queue" class="rail-panel" role="tabpanel" aria-labelledby="tab-queue" hidden>
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-            <h2 id="queue-heading" style="font-size:16px;">Queue Film</h2>
             <div style="display:flex; align-items:center; gap:8px;">
-              <span id="queue-count" class="tag mono">0 antrean</span>
-              ${opts.hasGoogle ? `<button id="queue-pick-btn" class="btn btn-primary queue-btn" type="button" style="min-height:44px;">+ Pilih Drive</button>` : ""}
+              <h2 id="queue-heading" style="font-size:15px; font-weight:800;">Queue Film</h2>
+              <span id="queue-count" class="muted mono" style="font-size:12px;">0 antrean</span>
             </div>
+            ${opts.hasGoogle ? `<button id="queue-pick-btn" class="btn btn-primary queue-btn" type="button">+ Pilih Drive</button>` : ""}
           </div>
-          <form id="queue-form" style="display:flex; gap:8px; margin-top:12px;">
+          <form id="queue-form" style="display:flex; gap:8px; margin-top:10px;">
             <label class="sr-only" for="queue-input">Link atau ID film Google Drive</label>
-            <input id="queue-input" class="input" type="text" enterkeyhint="done" placeholder="Tempel link / ID film Drive..." style="flex:1 1 auto;" />
-            <button id="queue-add-btn" class="btn" type="submit">Tambah</button>
+            <input id="queue-input" class="input" type="text" enterkeyhint="done" placeholder="Tempel link / ID film Drive..." style="flex:1 1 auto; min-height:42px;" />
+            <button id="queue-add-btn" class="btn" type="submit" style="min-height:42px; padding:8px 14px;">Tambah</button>
           </form>
           <div id="queue-err" class="error-box" role="alert" style="display:none; margin-top:10px;"></div>
-          <div id="queue-empty" class="muted" style="margin-top:12px;">Belum ada film di antrean.</div>
+          <div id="queue-empty" class="muted" style="margin-top:12px; font-size:13px;">Belum ada film di antrean.</div>
           <ul id="queue-list" class="viewer-list"></ul>
         </section>
 
-        <section id="panel-viewers" class="card rail-panel" role="tabpanel" aria-labelledby="viewers-heading" hidden>
+        <section id="panel-viewers" class="rail-panel" role="tabpanel" aria-labelledby="tab-viewers" hidden>
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-            <h2 id="viewers-heading" style="font-size:16px;">Penonton</h2>
-            <span id="viewer-count" class="tag mono">0 online</span>
+            <h2 id="viewers-heading" style="font-size:15px; font-weight:800;">Penonton</h2>
+            <span id="viewer-count" class="muted mono" style="font-size:12px;">0 online</span>
           </div>
-          <div style="display:flex; gap:8px; margin-top:12px;">
+          <div style="display:flex; gap:8px; margin-top:10px;">
             <label class="sr-only" for="name-input">Nama tampilan Anda</label>
-            <input id="name-input" class="input" type="text" enterkeyhint="done" maxlength="24" placeholder="Nama Anda" style="flex:1 1 auto;" />
-            <button id="name-btn" class="btn" type="button">Ubah</button>
+            <input id="name-input" class="input" type="text" enterkeyhint="done" maxlength="24" placeholder="Nama Anda" style="flex:1 1 auto; min-height:42px;" />
+            <button id="name-btn" class="btn" type="button" style="min-height:42px; padding:8px 14px;">Ubah</button>
           </div>
           <ul id="viewer-list" class="viewer-list"></ul>
         </section>
@@ -2619,7 +2928,7 @@ export function renderRoomPage(opts: {
     <div class="modal-card modal-card-sm">
       <div>
         <span class="tag tag-crimson mono">MASUK ROOM</span>
-        <h2 id="name-modal-title" style="font-size:18px; margin-top:8px;">Masukkan Nama Anda</h2>
+        <h2 id="name-modal-title" style="font-size:18px; font-weight:800; margin-top:8px;">Masukkan Nama Anda</h2>
         <p class="muted" style="margin:6px 0 0; font-size:13px;">Nama ini tampil di kolom chat dan daftar penonton room.</p>
       </div>
       <form id="guest-name-form" style="display:grid; gap:10px;">
@@ -2635,10 +2944,13 @@ export function renderRoomPage(opts: {
     ${SW_REGISTER_SCRIPT}
     ${APP_LOADER_SCRIPT}
     const CFG = ${cfg};
+    const reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const playerShell = document.getElementById("player-shell");
     const video = document.getElementById("player");
     const fsEnterBtn = document.getElementById("fs-enter-btn");
+    const fsBar = document.getElementById("fs-bar");
     const fsBackBtn = document.getElementById("fs-back-btn");
+    const fsTitleEl = document.getElementById("fs-title");
     const fsChatBtn = document.getElementById("fs-chat-btn");
     const fsChatLabel = document.getElementById("fs-chat-label");
     const fsChatDrawer = document.getElementById("fs-chat-drawer");
@@ -2648,6 +2960,7 @@ export function renderRoomPage(opts: {
     const fsChatForm = document.getElementById("fs-chat-form");
     const fsChatInput = document.getElementById("fs-chat-input");
     const statusEl = document.getElementById("sync-status");
+    const syncDotEl = document.getElementById("sync-dot");
     const videoClockEl = document.getElementById("video-clock");
     const fsClockEl = document.getElementById("fs-clock");
     const viewerCountEl = document.getElementById("viewer-count");
@@ -2658,6 +2971,7 @@ export function renderRoomPage(opts: {
     const tabChat = document.getElementById("tab-chat");
     const tabQueue = document.getElementById("tab-queue");
     const tabViewers = document.getElementById("tab-viewers");
+    const chatTabBadgeEl = document.getElementById("chat-tab-badge");
     const panelChat = document.getElementById("panel-chat");
     const panelQueue = document.getElementById("panel-queue");
     const panelViewers = document.getElementById("panel-viewers");
@@ -2672,17 +2986,21 @@ export function renderRoomPage(opts: {
     const queueErrEl = document.getElementById("queue-err");
     const queuePickBtn = document.getElementById("queue-pick-btn");
     const driveModal = document.getElementById("drive-modal");
+    const driveModalCard = driveModal ? driveModal.querySelector(".modal-card") : null;
     const closeModalBtn = document.getElementById("close-modal-btn");
     const driveSearchForm = document.getElementById("drive-search-form");
     const driveSearchInput = document.getElementById("drive-search-input");
+    const driveSearchClear = document.getElementById("drive-search-clear");
     const driveStatus = document.getElementById("drive-status");
     const driveGrid = document.getElementById("drive-grid");
     const driveMoreBtn = document.getElementById("drive-more-btn");
     const gateEl = document.getElementById("autoplay-gate");
     const unlockBtn = document.getElementById("unlock-btn");
     const copyBtn = document.getElementById("copy-btn");
+    const copyBtnLabel = document.getElementById("copy-btn-label");
     const closeRoomBtn = document.getElementById("close-room-btn");
     const resyncBtn = document.getElementById("resync-btn");
+    const resyncIcon = document.getElementById("resync-icon");
     const nameInput = document.getElementById("name-input");
     const nameBtn = document.getElementById("name-btn");
     const chatListEl = document.getElementById("chat-list");
@@ -2723,6 +3041,10 @@ export function renderRoomPage(opts: {
     let statusPrefix = "";
     let fsFallback = false;
     let fsUnread = 0;
+    let tabUnread = 0;
+    let activeRailTab = "chat";
+    let overlayHideTimer = null;
+    let overlayHidden = false;
     let activeFileId = CFG.fileId;
     let activeFileToken = null;
     let lastProxyRetryAt = 0;
@@ -2732,6 +3054,102 @@ export function renderRoomPage(opts: {
     const STORAGE_KEY = "watchout_room_" + CFG.roomId;
     const localMessages = [];
     const renderedMsgIds = new Set();
+
+    function cleanTitle(name) {
+      if (!name) return "Film Tanpa Judul";
+      const withoutExt = String(name).replace(/\\.(mp4|mkv|mov|webm|avi|m4v)$/i, "");
+      const spaced = withoutExt.replace(/[._]+/g, " ").replace(/\\s{2,}/g, " ").trim();
+      return spaced || name;
+    }
+
+    function setRoomDisplayTitle(rawName, animate) {
+      const display = cleanTitle(rawName);
+      roomTitleEl.textContent = display;
+      roomTitleEl.title = rawName;
+      if (fsTitleEl) fsTitleEl.textContent = display;
+      document.title = rawName + " | Watch-Out";
+      if (animate && window.gsap && !reducedMotion) {
+        window.gsap.fromTo(
+          roomTitleEl,
+          { y: 8, autoAlpha: 0 },
+          { y: 0, autoAlpha: 1, duration: 0.36, ease: "power3.out", overwrite: "auto", clearProps: "transform" },
+        );
+      }
+    }
+    setRoomDisplayTitle(roomTitleEl.textContent, false);
+
+    function setSyncDot(state) {
+      if (!syncDotEl) return;
+      syncDotEl.className = "sync-dot is-" + state;
+    }
+
+    window.addEventListener("DOMContentLoaded", () => {
+      if (!window.gsap) return;
+      const mm = window.gsap.matchMedia();
+      mm.add({ reduceMotion: "(prefers-reduced-motion: reduce)" }, (ctx) => {
+        if (ctx.conditions.reduceMotion) return;
+        const tl = window.gsap.timeline({ defaults: { ease: "power3.out" } });
+        tl.from(".js-room-el", { y: 14, autoAlpha: 0, duration: 0.45, stagger: 0.08, clearProps: "transform" });
+      });
+    });
+
+    function showPlayerOverlays(scheduleHide) {
+      clearTimeout(overlayHideTimer);
+      const isFs = playerShell.classList.contains("is-fs");
+      const target = isFs ? fsBar : fsEnterBtn;
+      if (overlayHidden || target) {
+        overlayHidden = false;
+        if (window.gsap && !reducedMotion) {
+          if (isFs && fsBar) {
+            window.gsap.to(fsBar, { y: 0, autoAlpha: 1, duration: 0.22, ease: "power2.out", overwrite: "auto" });
+          } else if (fsEnterBtn) {
+            window.gsap.to(fsEnterBtn, { y: 0, autoAlpha: 1, duration: 0.22, ease: "power2.out", overwrite: "auto" });
+          }
+        } else {
+          if (fsBar) { fsBar.style.opacity = "1"; fsBar.style.visibility = "visible"; }
+          if (fsEnterBtn) { fsEnterBtn.style.opacity = "1"; fsEnterBtn.style.visibility = "visible"; }
+        }
+      }
+      if (scheduleHide && !video.paused && !video.ended && !fsChatDrawer.classList.contains("is-open")) {
+        overlayHideTimer = setTimeout(hidePlayerOverlays, 2800);
+      }
+    }
+
+    function hidePlayerOverlays() {
+      if (video.paused || video.ended || fsChatDrawer.classList.contains("is-open")) return;
+      overlayHidden = true;
+      const isFs = playerShell.classList.contains("is-fs");
+      if (window.gsap && !reducedMotion) {
+        if (isFs && fsBar) {
+          window.gsap.to(fsBar, { y: -12, autoAlpha: 0, duration: 0.32, ease: "power2.out", overwrite: "auto" });
+        } else if (fsEnterBtn) {
+          window.gsap.to(fsEnterBtn, { y: -6, autoAlpha: 0, duration: 0.32, ease: "power2.out", overwrite: "auto" });
+        }
+      } else {
+        if (isFs && fsBar) { fsBar.style.opacity = "0"; fsBar.style.visibility = "hidden"; }
+        if (!isFs && fsEnterBtn) { fsEnterBtn.style.opacity = "0"; fsEnterBtn.style.visibility = "hidden"; }
+      }
+    }
+
+    for (const evt of ["pointermove", "pointerdown", "touchstart"]) {
+      playerShell.addEventListener(evt, () => showPlayerOverlays(true), { passive: true });
+    }
+    fsEnterBtn.addEventListener("focus", () => showPlayerOverlays(false));
+    fsBackBtn.addEventListener("focus", () => showPlayerOverlays(false));
+    fsChatBtn.addEventListener("focus", () => showPlayerOverlays(false));
+
+    function updateTabUnreadBadge() {
+      if (!chatTabBadgeEl) return;
+      if (tabUnread > 0 && activeRailTab !== "chat") {
+        chatTabBadgeEl.textContent = tabUnread > 99 ? "99+" : String(tabUnread);
+        chatTabBadgeEl.classList.add("is-visible");
+        if (window.gsap && !reducedMotion) {
+          window.gsap.fromTo(chatTabBadgeEl, { scale: 0.65 }, { scale: 1, duration: 0.32, ease: "back.out(2.2)", overwrite: "auto" });
+        }
+      } else {
+        chatTabBadgeEl.classList.remove("is-visible");
+      }
+    }
 
     function saveLocalState() {
       try {
@@ -2752,12 +3170,27 @@ export function renderRoomPage(opts: {
     }
 
     function selectRailTab(which) {
+      if (activeRailTab === which) return;
+      activeRailTab = which;
       tabChat.setAttribute("aria-selected", String(which === "chat"));
       tabQueue.setAttribute("aria-selected", String(which === "queue"));
       tabViewers.setAttribute("aria-selected", String(which === "viewers"));
       panelChat.hidden = which !== "chat";
       panelQueue.hidden = which !== "queue";
       panelViewers.hidden = which !== "viewers";
+      const activePanel = which === "chat" ? panelChat : which === "queue" ? panelQueue : panelViewers;
+      if (which === "chat") {
+        tabUnread = 0;
+        updateTabUnreadBadge();
+        chatListEl.scrollTop = chatListEl.scrollHeight;
+      }
+      if (window.gsap && !reducedMotion && activePanel) {
+        window.gsap.fromTo(
+          activePanel,
+          { y: 10, autoAlpha: 0 },
+          { y: 0, autoAlpha: 1, duration: 0.26, ease: "power2.out", overwrite: "auto", clearProps: "transform" },
+        );
+      }
     }
     tabChat.addEventListener("click", () => selectRailTab("chat"));
     tabQueue.addEventListener("click", () => selectRailTab("queue"));
@@ -2785,9 +3218,13 @@ export function renderRoomPage(opts: {
         fsClockEl.textContent = fmtTime(cur);
       }
       if (statusPrefix) {
-        statusEl.textContent = isBuffering
-          ? "Memuat buffer video (" + fmtTime(cur) + ")..."
-          : statusPrefix + " (" + fmtTime(cur) + ")";
+        if (isBuffering) {
+          setSyncDot("buffering");
+          statusEl.textContent = "Memuat buffer video (" + fmtTime(cur) + ")...";
+        } else {
+          setSyncDot("synced");
+          statusEl.textContent = statusPrefix + " (" + fmtTime(cur) + ")";
+        }
       }
     }
 
@@ -2819,10 +3256,13 @@ export function renderRoomPage(opts: {
           gateEl.style.display = "none";
           statusPrefix = livePrefix || ("Diputar oleh " + actor);
           statusEl.textContent = (label || statusPrefix) + " (" + fmtTime(targetTime) + ")";
+          setSyncDot("synced");
+          showPlayerOverlays(true);
         } catch {
           statusPrefix = "";
           gateEl.style.display = "flex";
           statusEl.textContent = "Ketuk tombol di pemutar untuk ikut memutar";
+          setSyncDot("paused");
         }
       } else {
         if (!video.paused) video.pause();
@@ -2830,6 +3270,8 @@ export function renderRoomPage(opts: {
         statusPrefix = "";
         gateEl.style.display = "none";
         statusEl.textContent = label || ("Dijeda oleh " + actor + " pada " + fmtTime(targetTime));
+        setSyncDot("paused");
+        showPlayerOverlays(false);
       }
       updateVideoClock();
       saveLocalState();
@@ -2851,6 +3293,7 @@ export function renderRoomPage(opts: {
 
     video.addEventListener("error", async () => {
       statusPrefix = "";
+      setSyncDot("error");
       let detail = "Video gagal dimuat.";
       try {
         const res = await fetch(video.currentSrc, { headers: { Range: "bytes=0-1" } });
@@ -2890,9 +3333,11 @@ export function renderRoomPage(opts: {
         markRemoteApplying(1200);
         video.play().then(() => {
           gateEl.style.display = "none";
+          setSyncDot("synced");
           updateVideoClock();
         }).catch(() => {
           gateEl.style.display = "flex";
+          setSyncDot("paused");
         });
       }
     });
@@ -2902,28 +3347,39 @@ export function renderRoomPage(opts: {
     video.addEventListener("waiting", () => {
       if (!video.paused) {
         isBuffering = true;
+        setSyncDot("buffering");
         updateVideoClock();
       }
     });
     video.addEventListener("canplay", () => {
       if (isBuffering) {
         isBuffering = false;
+        if (!video.paused) setSyncDot("synced");
         updateVideoClock();
       }
     });
     video.addEventListener("playing", () => {
       isBuffering = false;
+      setSyncDot("synced");
+      showPlayerOverlays(true);
       updateVideoClock();
       setTimeout(() => {
         if (!video.paused && video.readyState >= 2 && video.videoWidth === 0) {
+          setSyncDot("error");
           statusEl.textContent =
             "Audio berjalan tetapi gambar tidak muncul: codec video (misalnya HEVC/H.265 atau MKV) tidak didukung browser di HP ini. Gunakan file MP4 H.264 atau coba browser lain.";
         }
       }, 1200);
     });
-    video.addEventListener("play", () => sendSync("play"));
+    video.addEventListener("play", () => {
+      setSyncDot("synced");
+      showPlayerOverlays(true);
+      sendSync("play");
+    });
     video.addEventListener("pause", () => {
       isBuffering = false;
+      setSyncDot("paused");
+      showPlayerOverlays(false);
       if (video.seeking) return;
       sendSync("pause");
     });
@@ -2939,6 +3395,7 @@ export function renderRoomPage(opts: {
       sendSync("seek");
     });
     video.addEventListener("ended", () => {
+      showPlayerOverlays(false);
       if (roomQueue.length && ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: "next", currentFileId: activeFileId }));
       }
@@ -2961,7 +3418,11 @@ export function renderRoomPage(opts: {
     });
 
     resyncBtn.addEventListener("click", () => {
+      if (window.gsap && !reducedMotion && resyncIcon) {
+        window.gsap.to(resyncIcon, { rotation: "+=360", duration: 0.52, ease: "power2.inOut", overwrite: "auto" });
+      }
       forceNextStateSync = true;
+      setSyncDot("buffering");
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: "heartbeat" }));
       } else if (!ws || ws.readyState === WebSocket.CLOSED) {
@@ -2988,10 +3449,37 @@ export function renderRoomPage(opts: {
     }
 
     function setFsChatOpen(open) {
-      fsChatDrawer.classList.toggle("is-open", open);
       if (open) {
+        fsChatDrawer.classList.add("is-open");
         fsUnread = 0;
         fsChatListEl.scrollTop = fsChatListEl.scrollHeight;
+        showPlayerOverlays(false);
+        if (window.gsap && !reducedMotion) {
+          window.gsap.fromTo(
+            fsChatDrawer,
+            { x: 20, scale: 0.97, autoAlpha: 0 },
+            { x: 0, scale: 1, autoAlpha: 1, duration: 0.3, ease: "power3.out", overwrite: "auto" },
+          );
+        }
+      } else {
+        const finishClose = () => {
+          fsChatDrawer.classList.remove("is-open");
+          if (window.gsap) window.gsap.set(fsChatDrawer, { clearProps: "transform,opacity,visibility" });
+          showPlayerOverlays(true);
+        };
+        if (window.gsap && !reducedMotion && fsChatDrawer.classList.contains("is-open")) {
+          window.gsap.to(fsChatDrawer, {
+            x: 16,
+            scale: 0.98,
+            autoAlpha: 0,
+            duration: 0.2,
+            ease: "power2.in",
+            overwrite: "auto",
+            onComplete: finishClose,
+          });
+        } else {
+          finishClose();
+        }
       }
       updateFsChatLabel();
     }
@@ -3007,6 +3495,7 @@ export function renderRoomPage(opts: {
         setFsChatOpen(false);
         try { screen.orientation?.unlock?.(); } catch {}
       }
+      showPlayerOverlays(true);
     }
 
     async function enterFullscreen() {
@@ -3203,6 +3692,13 @@ export function renderRoomPage(opts: {
         wrap.append(body);
       }
       listEl.appendChild(wrap);
+      if (animate && window.gsap && !reducedMotion) {
+        window.gsap.fromTo(
+          wrap,
+          { y: 10, autoAlpha: 0 },
+          { y: 0, autoAlpha: 1, duration: 0.26, ease: "power2.out", overwrite: "auto", clearProps: "transform" },
+        );
+      }
       listEl.scrollTop = listEl.scrollHeight;
     }
 
@@ -3213,9 +3709,16 @@ export function renderRoomPage(opts: {
       if (localMessages.length > 100) localMessages.shift();
       appendChatTo(chatListEl, chatEmptyEl, m, isLive);
       appendChatTo(fsChatListEl, fsChatEmptyEl, m, isLive);
-      if (isLive && m.kind !== "system" && playerShell.classList.contains("is-fs") && !fsChatDrawer.classList.contains("is-open") && m.senderId !== myClientId) {
-        fsUnread++;
-        updateFsChatLabel();
+      const isFromOther = isLive && m.kind !== "system" && m.senderId !== myClientId && !myClientIds.has(m.senderId);
+      if (isFromOther) {
+        if (playerShell.classList.contains("is-fs") && !fsChatDrawer.classList.contains("is-open")) {
+          fsUnread++;
+          updateFsChatLabel();
+        }
+        if (activeRailTab !== "chat") {
+          tabUnread++;
+          updateTabUnreadBadge();
+        }
       }
       if (isLive) saveLocalState();
     }
@@ -3224,8 +3727,12 @@ export function renderRoomPage(opts: {
       copyBtn.addEventListener("click", async () => {
         try {
           await navigator.clipboard.writeText(CFG.inviteUrl);
-          copyBtn.textContent = "Tersalin!";
-          setTimeout(() => { copyBtn.textContent = "Salin Link"; }, 1800);
+          if (copyBtnLabel) copyBtnLabel.textContent = "Tersalin!";
+          else copyBtn.textContent = "Tersalin!";
+          setTimeout(() => {
+            if (copyBtnLabel) copyBtnLabel.textContent = "Salin Link";
+            else copyBtn.textContent = "Salin Link";
+          }, 1800);
         } catch {
           prompt("Salin link room privat ini:", CFG.inviteUrl);
         }
@@ -3243,7 +3750,7 @@ export function renderRoomPage(opts: {
 
     function renderViewers(viewers) {
       viewerCountEl.textContent = viewers.length + " online";
-      viewerPillEl.textContent = viewers.length + " PENONTON";
+      viewerPillEl.textContent = viewers.length + " penonton";
       viewerTabCountEl.textContent = String(viewers.length);
       viewerListEl.textContent = "";
       for (const v of viewers) {
@@ -3303,8 +3810,9 @@ export function renderRoomPage(opts: {
         const info = document.createElement("div");
         info.style.cssText = "min-width:0; flex:1;";
         const title = document.createElement("div");
-        title.style.cssText = "font-size:13px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;";
-        title.textContent = (idx + 1) + ". " + item.name;
+        title.style.cssText = "font-size:13px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;";
+        title.textContent = (idx + 1) + ". " + cleanTitle(item.name);
+        title.title = item.name;
         const meta = document.createElement("div");
         meta.className = "muted mono";
         meta.style.fontSize = "11px";
@@ -3324,7 +3832,7 @@ export function renderRoomPage(opts: {
         });
         const delBtn = document.createElement("button");
         delBtn.type = "button";
-        delBtn.className = "btn queue-btn";
+        delBtn.className = "btn btn-ghost queue-btn";
         delBtn.textContent = "Hapus";
         delBtn.addEventListener("click", () => {
           if (ws && ws.readyState === WebSocket.OPEN) {
@@ -3372,10 +3880,35 @@ export function renderRoomPage(opts: {
       addMovieToQueue(val);
     });
 
+    function openDriveModal() {
+      document.body.classList.add("modal-lock");
+      driveModal.classList.add("is-open");
+      if (window.gsap && !reducedMotion && driveModalCard) {
+        window.gsap.fromTo(driveModal, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.22, ease: "power2.out", overwrite: "auto" });
+        window.gsap.fromTo(
+          driveModalCard,
+          { y: 18, scale: 0.97, autoAlpha: 0 },
+          { y: 0, scale: 1, autoAlpha: 1, duration: 0.32, ease: "power3.out", overwrite: "auto" },
+        );
+      }
+      closeModalBtn.focus();
+      if (!driveGrid.children.length) loadRoomDriveVideos(false);
+    }
+
     function closeDriveModal() {
-      driveModal.classList.remove("is-open");
-      document.body.classList.remove("modal-lock");
-      if (queuePickBtn) queuePickBtn.focus();
+      if (!driveModal.classList.contains("is-open")) return;
+      const finish = () => {
+        driveModal.classList.remove("is-open");
+        document.body.classList.remove("modal-lock");
+        if (window.gsap) window.gsap.set([driveModal, driveModalCard], { clearProps: "all" });
+        if (queuePickBtn) queuePickBtn.focus();
+      };
+      if (window.gsap && !reducedMotion && driveModalCard) {
+        window.gsap.to(driveModalCard, { y: 12, scale: 0.98, autoAlpha: 0, duration: 0.18, ease: "power2.in", overwrite: "auto" });
+        window.gsap.to(driveModal, { autoAlpha: 0, duration: 0.2, ease: "power2.in", overwrite: "auto", onComplete: finish });
+      } else {
+        finish();
+      }
     }
 
     function fmtDriveBytes(bytesStr) {
@@ -3394,11 +3927,10 @@ export function renderRoomPage(opts: {
       return (h > 0 ? h + ":" : "") + String(m).padStart(2, "0") + ":" + String(r).padStart(2, "0");
     }
 
-    function renderDriveCard(v, idx) {
+    function renderDriveCard(v) {
       const card = document.createElement("button");
       card.type = "button";
       card.className = "drive-item";
-      card.style.animationDelay = Math.min(idx, 8) * 35 + "ms";
       const thumb = document.createElement("div");
       thumb.className = "drive-thumb";
       if (v.thumbnailLink) {
@@ -3406,7 +3938,7 @@ export function renderRoomPage(opts: {
         img.src = v.thumbnailLink;
         img.width = 320;
         img.height = 180;
-        img.alt = v.name;
+        img.alt = cleanTitle(v.name);
         img.referrerPolicy = "no-referrer";
         img.loading = "lazy";
         img.onerror = () => { img.remove(); thumb.textContent = "Preview tidak tersedia"; };
@@ -3425,7 +3957,8 @@ export function renderRoomPage(opts: {
       info.className = "drive-info";
       const title = document.createElement("div");
       title.className = "drive-title";
-      title.textContent = v.name;
+      title.textContent = cleanTitle(v.name);
+      title.title = v.name;
       const meta = document.createElement("div");
       meta.className = "muted mono";
       meta.style.fontSize = "11px";
@@ -3437,6 +3970,7 @@ export function renderRoomPage(opts: {
         addMovieToQueue(v.id);
       });
       driveGrid.appendChild(card);
+      return card;
     }
 
     async function loadRoomDriveVideos(append = false) {
@@ -3459,31 +3993,49 @@ export function renderRoomPage(opts: {
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Gagal memuat Drive.");
         if (!append) driveGrid.textContent = "";
-        data.files.forEach((v, idx) => renderDriveCard(v, idx));
+        const added = (data.files || []).map((v) => renderDriveCard(v));
         driveNextPage = data.nextPageToken || null;
         driveMoreBtn.style.display = driveNextPage ? "inline-flex" : "none";
         driveStatus.textContent = driveGrid.children.length
           ? "Ketuk film untuk masuk ke queue:"
           : "Tidak ada video di Google Drive Anda.";
+        if (added.length && window.gsap && !reducedMotion) {
+          window.gsap.fromTo(
+            added,
+            { y: 14, autoAlpha: 0 },
+            { y: 0, autoAlpha: 1, duration: 0.34, stagger: 0.03, ease: "power2.out", overwrite: "auto", clearProps: "transform" },
+          );
+        }
       } catch (err) {
         if (!append) driveGrid.textContent = "";
         driveStatus.textContent = "Gagal memuat daftar film: " + err.message;
       }
     }
 
-    if (queuePickBtn) {
-      queuePickBtn.addEventListener("click", () => {
-        document.body.classList.add("modal-lock");
-        driveModal.classList.add("is-open");
-        closeModalBtn.focus();
-        if (!driveGrid.children.length) loadRoomDriveVideos(false);
-      });
+    function syncRoomClearSearch() {
+      if (!driveSearchClear) return;
+      driveSearchClear.style.display = driveSearchInput.value.trim() ? "inline-flex" : "none";
     }
+
+    if (queuePickBtn) queuePickBtn.addEventListener("click", openDriveModal);
     closeModalBtn.addEventListener("click", closeDriveModal);
     driveModal.addEventListener("click", (e) => { if (e.target === driveModal) closeDriveModal(); });
+    driveSearchInput.addEventListener("input", syncRoomClearSearch);
+    if (driveSearchClear) {
+      driveSearchClear.addEventListener("click", () => {
+        driveSearchInput.value = "";
+        syncRoomClearSearch();
+        if (driveQuery) {
+          driveQuery = "";
+          loadRoomDriveVideos(false);
+        }
+        driveSearchInput.focus();
+      });
+    }
     driveSearchForm.addEventListener("submit", (e) => {
       e.preventDefault();
       driveQuery = driveSearchInput.value.trim();
+      syncRoomClearSearch();
       driveSearchInput.blur();
       loadRoomDriveVideos(false);
     });
@@ -3506,6 +4058,7 @@ export function renderRoomPage(opts: {
 
     function connect() {
       if (roomClosed) return;
+      setSyncDot("buffering");
       const proto = location.protocol === "https:" ? "wss:" : "ws:";
       const params = new URLSearchParams({ roomId: CFG.roomId });
       if (CFG.inviteKey) params.set("key", CFG.inviteKey);
@@ -3517,11 +4070,13 @@ export function renderRoomPage(opts: {
 
       function setSyncedStatus(playing, timeSec, actor) {
         if (playing) {
-          statusPrefix = "Tersinkronisasi | Diputar oleh " + actor;
+          statusPrefix = "Tersinkron | Diputar " + actor;
           statusEl.textContent = statusPrefix + " (" + fmtTime(timeSec) + ")";
+          setSyncDot("synced");
         } else {
           statusPrefix = "";
-          statusEl.textContent = "Tersinkronisasi | Dijeda pada " + fmtTime(timeSec);
+          statusEl.textContent = "Tersinkron | Dijeda pada " + fmtTime(timeSec);
+          setSyncDot("paused");
         }
       }
 
@@ -3535,8 +4090,7 @@ export function renderRoomPage(opts: {
             const fileChanged = Boolean(msg.file.id && msg.file.id !== activeFileId);
             activeFileId = msg.file.id;
             activeFileToken = msg.fileToken || null;
-            roomTitleEl.textContent = msg.file.name;
-            document.title = msg.file.name + " | Watch-Out";
+            setRoomDisplayTitle(msg.file.name, fileChanged);
             if (fileChanged || !video.getAttribute("src")) {
               if (CFG.useVideoProxy) {
                 const targetId = msg.file.id;
@@ -3578,8 +4132,8 @@ export function renderRoomPage(opts: {
                 localPlaying,
                 localTime,
                 actor,
-                localPlaying ? "Tersinkronisasi | Diputar oleh " + actor : undefined,
-                localPlaying ? "Tersinkronisasi | Diputar oleh " + actor : "",
+                localPlaying ? "Tersinkron | Diputar " + actor : undefined,
+                localPlaying ? "Tersinkron | Diputar " + actor : "",
               );
             } else {
               setSyncedStatus(localPlaying, localTime, actor);
@@ -3609,9 +4163,9 @@ export function renderRoomPage(opts: {
               msg.playback.currentTime,
               msg.playback.actor,
               msg.playback.playing
-                ? "Tersinkronisasi | Diputar oleh " + msg.playback.actor
-                : "Tersinkronisasi | Dijeda pada " + fmtTime(msg.playback.currentTime),
-              msg.playback.playing ? "Tersinkronisasi | Diputar oleh " + msg.playback.actor : "",
+                ? "Tersinkron | Diputar " + msg.playback.actor
+                : "Tersinkron | Dijeda pada " + fmtTime(msg.playback.currentTime),
+              msg.playback.playing ? "Tersinkron | Diputar " + msg.playback.actor : "",
             );
           } else {
             setSyncedStatus(msg.playback.playing, video.currentTime || msg.playback.currentTime, msg.playback.actor);
@@ -3625,8 +4179,7 @@ export function renderRoomPage(opts: {
         } else if (msg.type === "track") {
           activeFileId = msg.file.id;
           activeFileToken = msg.fileToken || null;
-          roomTitleEl.textContent = msg.file.name;
-          document.title = msg.file.name + " | Watch-Out";
+          setRoomDisplayTitle(msg.file.name, true);
           renderQueue(msg.queue);
           markRemoteApplying();
           const finishTrack = (src) => {
@@ -3637,7 +4190,7 @@ export function renderRoomPage(opts: {
               msg.playback.playing,
               msg.playback.currentTime || 0,
               msg.actor,
-              "Memutar dari antrean: " + msg.file.name + " (" + msg.actor + ")",
+              "Memutar dari antrean: " + cleanTitle(msg.file.name) + " (" + msg.actor + ")",
               msg.playback.playing ? "Memutar dari antrean (" + msg.actor + ")" : "",
             );
           };
@@ -3657,6 +4210,7 @@ export function renderRoomPage(opts: {
             statusEl.textContent = msg.playing
               ? "Diputar oleh Anda (" + fmtTime(msg.time) + ")"
               : "Dijeda oleh Anda pada " + fmtTime(msg.time);
+            setSyncDot(msg.playing ? "synced" : "paused");
             saveLocalState();
             return;
           }
@@ -3679,10 +4233,13 @@ export function renderRoomPage(opts: {
             applyPlayback(msg.playing, msg.currentTime, msg.actor);
           } else if (!statusPrefix && statusEl.textContent.startsWith("Koneksi terputus")) {
             setSyncedStatus(msg.playing, video.currentTime || msg.currentTime, msg.actor);
+          } else {
+            setSyncDot(msg.playing ? "synced" : "paused");
           }
         } else if (msg.type === "room_closed") {
           roomClosed = true;
           statusPrefix = "";
+          setSyncDot("error");
           try { sessionStorage.removeItem(STORAGE_KEY); } catch {}
           video.pause();
           statusEl.textContent = "Room telah ditutup oleh pembuat room.";
@@ -3693,6 +4250,7 @@ export function renderRoomPage(opts: {
       sock.addEventListener("close", () => {
         if (roomClosed || ws !== sock) return;
         statusPrefix = "";
+        setSyncDot("error");
         saveLocalState();
         statusEl.textContent = "Koneksi terputus, menyambung ulang...";
         setTimeout(connect, 2000);
