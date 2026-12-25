@@ -1455,7 +1455,7 @@ export function renderHomePage(opts: {
               const row = document.createElement("div");
               row.className = "nf-room-card";
               const info = document.createElement("div");
-              info.style.cssText = "min-width:0; flex:1 1 180px;";
+              info.style.cssText = "min-width:0; flex:1 1 0%; overflow:hidden;";
               const top = document.createElement("div");
               top.style.cssText = "display:flex; align-items:center; gap:8px; flex-wrap:wrap;";
               const badge = document.createElement("span");
@@ -1475,7 +1475,7 @@ export function renderHomePage(opts: {
 
               const join = document.createElement("a");
               join.className = "btn btn-primary";
-              join.style.minHeight = "40px";
+              join.style.cssText = "min-height:40px; flex-shrink:0;";
               join.href = r.roomUrl;
               join.textContent = "Gabung";
               join.addEventListener("click", () => {
@@ -1747,21 +1747,27 @@ export function renderHomePage(opts: {
     }
 
     .nf-container {
+      width: 100%;
       max-width: 1320px;
       margin: 0 auto;
       padding: 8px max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
       gap: 28px;
+      min-width: 0;
     }
     .nf-manual-panel {
       border-radius: var(--radius-md);
       padding: 16px;
+      min-width: 0;
       will-change: transform, opacity;
     }
     .nf-section {
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
       gap: 12px;
       min-width: 0;
+      max-width: 100%;
     }
     .nf-row-head {
       display: flex;
@@ -1809,15 +1815,26 @@ export function renderHomePage(opts: {
     }
     .nf-rooms-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+      grid-template-columns: minmax(0, 1fr);
       gap: 12px;
+      min-width: 0;
+      max-width: 100%;
+    }
+    @media (min-width: 680px) {
+      .nf-rooms-grid {
+        grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+      }
     }
     .nf-room-card {
+      width: 100%;
+      min-width: 0;
+      max-width: 100%;
+      overflow: hidden;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      padding: 14px 16px;
+      padding: 14px 14px;
       border-radius: var(--radius-md);
       background: linear-gradient(150deg, #171720 0%, #111118 100%);
       border: 1px solid rgba(255, 255, 255, 0.09);
@@ -1830,12 +1847,15 @@ export function renderHomePage(opts: {
     }
     .nf-room-title {
       font-weight: 700;
-      font-size: 15px;
+      font-size: 14.5px;
+      line-height: 1.35;
       margin-top: 6px;
       color: #FFFFFF;
-      white-space: nowrap;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
       overflow: hidden;
-      text-overflow: ellipsis;
+      overflow-wrap: anywhere;
     }
 
     /* Netflix Horizontal Poster Rail */
