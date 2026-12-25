@@ -2555,6 +2555,14 @@ export function renderRoomPage(opts: {
       visibility: visible;
       pointer-events: auto;
     }
+    .fs-chat-stage {
+      position: relative;
+      flex: 1 1 auto;
+      min-height: 96px;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
     .fs-chat-list {
       flex: 1 1 auto;
       min-height: 96px;
@@ -2564,6 +2572,33 @@ export function renderRoomPage(opts: {
       gap: 8px;
       padding-right: 4px;
     }
+    .chat-stage {
+      position: relative;
+      margin: 0 0 10px;
+    }
+    .chat-jump-btn {
+      position: absolute;
+      left: 50%;
+      bottom: 10px;
+      transform: translateX(-50%);
+      z-index: 4;
+      display: none;
+      align-items: center;
+      gap: 6px;
+      min-height: 34px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(229, 9, 20, 0.94);
+      color: #FFFFFF;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.55);
+      will-change: transform, opacity;
+    }
+    .chat-jump-btn:hover { background: var(--primary-hover); }
+    .chat-jump-btn.is-visible { display: inline-flex; }
     .fs-chat-drawer .chat-meta { color: #E5E7EB; }
     .fs-chat-drawer .chat-sender { color: #FECACA; }
     .fs-chat-drawer .chat-sender.me { color: #FECDD3; }
@@ -2604,7 +2639,7 @@ export function renderRoomPage(opts: {
       display: flex;
       flex-direction: column;
       gap: 8px;
-      margin: 0 0 10px;
+      margin: 0;
       padding: 10px;
       border-radius: var(--radius-sm);
       background: #0A0A0F;
@@ -2678,17 +2713,23 @@ export function renderRoomPage(opts: {
     .chat-sender.me { color: #FECDD3; }
     .chat-reply-btn {
       border: 0;
-      background: rgba(255, 255, 255, 0.08);
+      background: rgba(255, 255, 255, 0.09);
       color: #F4F4F6;
       border-radius: 999px;
-      padding: 2px 8px;
-      min-height: 26px;
+      padding: 3px 10px;
+      min-height: 30px;
       font-family: inherit;
       font-size: 11px;
-      font-weight: 600;
+      font-weight: 700;
       flex-shrink: 0;
+      transition: background-color 180ms var(--ease), opacity 180ms var(--ease);
     }
-    .chat-reply-btn:hover { background: rgba(255, 255, 255, 0.18); }
+    .chat-reply-btn:hover { background: rgba(255, 255, 255, 0.2); }
+    @media (hover: hover) and (pointer: fine) {
+      .chat-reply-btn { opacity: 0.45; }
+      .chat-msg:hover .chat-reply-btn,
+      .chat-msg:focus-within .chat-reply-btn { opacity: 1; }
+    }
     .chat-quote {
       width: 100%;
       text-align: left;
@@ -2746,6 +2787,52 @@ export function renderRoomPage(opts: {
     .queue-btn { min-height: 38px; min-width: 40px; padding: 6px 12px; font-size: 12px; }
     ${MODAL_CSS}
     .modal-card-sm { max-width: 420px; height: auto; min-height: 0; }
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 4px;
+      flex-wrap: wrap;
+    }
+    .wo-toast-stack {
+      position: fixed;
+      left: 50%;
+      bottom: max(18px, env(safe-area-inset-bottom));
+      transform: translateX(-50%);
+      z-index: 160;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      pointer-events: none;
+      width: min(360px, calc(100vw - 28px));
+    }
+    .wo-toast {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      max-width: 100%;
+      padding: 10px 16px;
+      border-radius: 999px;
+      background: rgba(18, 18, 25, 0.94);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #FFFFFF;
+      font-size: 13px;
+      font-weight: 700;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65);
+      will-change: transform, opacity;
+    }
+    .wo-toast-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--tertiary);
+      flex-shrink: 0;
+    }
+    .wo-toast.is-warn .wo-toast-dot { background: #FBBF24; }
+    .wo-toast.is-error .wo-toast-dot { background: var(--primary); }
   `;
 
   return `<!doctype html>
@@ -2802,8 +2889,11 @@ export function renderRoomPage(opts: {
                 <strong style="font-size:14px;">Chat Room</strong>
                 <button id="fs-chat-close" class="btn fs-ctrl-btn" type="button" style="min-height:34px; padding:4px 10px; font-size:12px;" aria-label="Tutup window chat">Tutup</button>
               </div>
-              <div id="fs-chat-list" class="fs-chat-list">
-                <div id="fs-chat-empty" style="color:#D1D5DB; font-size:13px;">Belum ada pesan.</div>
+              <div class="fs-chat-stage">
+                <div id="fs-chat-list" class="fs-chat-list">
+                  <div id="fs-chat-empty" style="color:#D1D5DB; font-size:13px;">Belum ada pesan.</div>
+                </div>
+                <button id="fs-chat-jump-btn" class="chat-jump-btn" type="button" aria-label="Lompat ke pesan terbaru">Pesan baru &#8595;</button>
               </div>
               <div id="fs-chat-reply-bar" class="chat-reply-bar" aria-live="polite">
                 <div class="chat-reply-bar-text">
@@ -2873,8 +2963,11 @@ export function renderRoomPage(opts: {
 
         <section id="panel-chat" class="rail-panel" role="tabpanel" aria-labelledby="tab-chat">
           <h2 class="sr-only">Chat Room</h2>
-          <div id="chat-list" class="chat-list">
-            <div id="chat-empty" class="muted" style="font-size:13px;">Belum ada pesan. Mulai obrolan di sini.</div>
+          <div class="chat-stage">
+            <div id="chat-list" class="chat-list">
+              <div id="chat-empty" class="muted" style="font-size:13px;">Belum ada pesan. Mulai obrolan di sini.</div>
+            </div>
+            <button id="chat-jump-btn" class="chat-jump-btn" type="button" aria-label="Lompat ke pesan terbaru">Pesan baru &#8595;</button>
           </div>
           <div id="chat-reply-bar" class="chat-reply-bar" aria-live="polite">
             <div class="chat-reply-bar-text">
@@ -2913,11 +3006,11 @@ export function renderRoomPage(opts: {
             <h2 id="viewers-heading" style="font-size:15px; font-weight:800;">Penonton</h2>
             <span id="viewer-count" class="muted mono" style="font-size:12px;">0 online</span>
           </div>
-          <div style="display:flex; gap:8px; margin-top:10px;">
+          <form id="name-form" style="display:flex; gap:8px; margin-top:10px;">
             <label class="sr-only" for="name-input">Nama tampilan Anda</label>
             <input id="name-input" class="input" type="text" enterkeyhint="done" maxlength="24" placeholder="Nama Anda" style="flex:1 1 auto; min-height:42px;" />
-            <button id="name-btn" class="btn" type="button" style="min-height:42px; padding:8px 14px;">Ubah</button>
-          </div>
+            <button id="name-btn" class="btn" type="submit" style="min-height:42px; padding:8px 14px;">Ubah</button>
+          </form>
           <ul id="viewer-list" class="viewer-list"></ul>
         </section>
       </aside>
@@ -2939,6 +3032,35 @@ export function renderRoomPage(opts: {
       </form>
     </div>
   </div>
+
+  <div id="close-room-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="close-room-title">
+    <div class="modal-card modal-card-sm">
+      <div>
+        <span class="tag tag-crimson mono">KONFIRMASI</span>
+        <h2 id="close-room-title" style="font-size:18px; font-weight:800; margin-top:8px;">Tutup Room Ini?</h2>
+        <p class="muted" style="margin:6px 0 0; font-size:13px;">Semua penonton akan keluar dari room dan link undangan tidak lagi aktif.</p>
+      </div>
+      <div class="modal-actions">
+        <button id="cancel-close-room-btn" class="btn btn-ghost" type="button">Batal</button>
+        <button id="confirm-close-room-btn" class="btn btn-primary" type="button">Ya, Tutup Room</button>
+      </div>
+    </div>
+  </div>
+  <div id="copy-fallback-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="copy-fallback-title">
+    <div class="modal-card modal-card-sm">
+      <div>
+        <span class="tag mono">LINK UNDANGAN</span>
+        <h2 id="copy-fallback-title" style="font-size:18px; font-weight:800; margin-top:8px;">Salin Link Room Privat</h2>
+        <p class="muted" style="margin:6px 0 0; font-size:13px;">Salin tautan di bawah ini lalu bagikan ke teman yang ingin ikut menonton.</p>
+      </div>
+      <label class="sr-only" for="copy-fallback-input">Link undangan room</label>
+      <input id="copy-fallback-input" class="input mono" type="text" readonly style="font-size:13px;" />
+      <div class="modal-actions">
+        <button id="copy-fallback-close-btn" class="btn btn-primary" type="button">Selesai</button>
+      </div>
+    </div>
+  </div>
+  <div id="wo-toast-stack" class="wo-toast-stack" aria-live="polite" aria-atomic="true"></div>
 
   <script>
     ${SW_REGISTER_SCRIPT}
@@ -3001,10 +3123,20 @@ export function renderRoomPage(opts: {
     const closeRoomBtn = document.getElementById("close-room-btn");
     const resyncBtn = document.getElementById("resync-btn");
     const resyncIcon = document.getElementById("resync-icon");
+    const nameForm = document.getElementById("name-form");
     const nameInput = document.getElementById("name-input");
     const nameBtn = document.getElementById("name-btn");
     const chatListEl = document.getElementById("chat-list");
     const chatEmptyEl = document.getElementById("chat-empty");
+    const chatJumpBtn = document.getElementById("chat-jump-btn");
+    const fsChatJumpBtn = document.getElementById("fs-chat-jump-btn");
+    const closeRoomModal = document.getElementById("close-room-modal");
+    const cancelCloseRoomBtn = document.getElementById("cancel-close-room-btn");
+    const confirmCloseRoomBtn = document.getElementById("confirm-close-room-btn");
+    const copyFallbackModal = document.getElementById("copy-fallback-modal");
+    const copyFallbackInput = document.getElementById("copy-fallback-input");
+    const copyFallbackCloseBtn = document.getElementById("copy-fallback-close-btn");
+    const toastStackEl = document.getElementById("wo-toast-stack");
     const chatForm = document.getElementById("chat-form");
     const chatInput = document.getElementById("chat-input");
     const chatReplyBar = document.getElementById("chat-reply-bar");
@@ -3417,12 +3549,144 @@ export function renderRoomPage(opts: {
       }
     });
 
+    function showToast(message, kind = "ok") {
+      if (!toastStackEl || !message) return;
+      const toast = document.createElement("div");
+      toast.className = "wo-toast" + (kind === "error" ? " is-error" : kind === "warn" ? " is-warn" : "");
+      const dot = document.createElement("span");
+      dot.className = "wo-toast-dot";
+      dot.setAttribute("aria-hidden", "true");
+      const text = document.createElement("span");
+      text.textContent = message;
+      toast.append(dot, text);
+      toastStackEl.appendChild(toast);
+      if (toastStackEl.children.length > 3) {
+        toastStackEl.firstElementChild.remove();
+      }
+      if (window.gsap && !reducedMotion) {
+        window.gsap.fromTo(
+          toast,
+          { y: 16, scale: 0.95, autoAlpha: 0 },
+          { y: 0, scale: 1, autoAlpha: 1, duration: 0.28, ease: "power3.out", overwrite: "auto" },
+        );
+      }
+      setTimeout(() => {
+        if (!toast.isConnected) return;
+        if (window.gsap && !reducedMotion) {
+          window.gsap.to(toast, {
+            y: -8,
+            autoAlpha: 0,
+            duration: 0.22,
+            ease: "power2.in",
+            onComplete: () => toast.remove(),
+          });
+        } else {
+          toast.remove();
+        }
+      }, 2400);
+    }
+
+    function openSimpleModal(backdropEl, focusEl) {
+      if (!backdropEl) return;
+      const cardEl = backdropEl.querySelector(".modal-card");
+      document.body.classList.add("modal-lock");
+      backdropEl.classList.add("is-open");
+      if (window.gsap && !reducedMotion && cardEl) {
+        window.gsap.fromTo(backdropEl, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.2, ease: "power2.out", overwrite: "auto" });
+        window.gsap.fromTo(
+          cardEl,
+          { y: 16, scale: 0.96, autoAlpha: 0 },
+          { y: 0, scale: 1, autoAlpha: 1, duration: 0.3, ease: "power3.out", overwrite: "auto" },
+        );
+      }
+      if (focusEl) focusEl.focus();
+    }
+
+    function closeSimpleModal(backdropEl, returnFocusEl) {
+      if (!backdropEl || !backdropEl.classList.contains("is-open")) return;
+      const cardEl = backdropEl.querySelector(".modal-card");
+      const finish = () => {
+        backdropEl.classList.remove("is-open");
+        if (!document.querySelector(".modal-backdrop.is-open")) {
+          document.body.classList.remove("modal-lock");
+        }
+        if (window.gsap) window.gsap.set([backdropEl, cardEl], { clearProps: "all" });
+        if (returnFocusEl) returnFocusEl.focus();
+      };
+      if (window.gsap && !reducedMotion && cardEl) {
+        window.gsap.to(cardEl, { y: 10, scale: 0.97, autoAlpha: 0, duration: 0.16, ease: "power2.in", overwrite: "auto" });
+        window.gsap.to(backdropEl, { autoAlpha: 0, duration: 0.18, ease: "power2.in", overwrite: "auto", onComplete: finish });
+      } else {
+        finish();
+      }
+    }
+
+    function isNearBottom(listEl) {
+      if (!listEl) return true;
+      return listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight <= 68;
+    }
+
+    function setJumpBtnVisible(jumpBtn, visible) {
+      if (!jumpBtn) return;
+      const wasVisible = jumpBtn.classList.contains("is-visible");
+      if (visible && !wasVisible) {
+        jumpBtn.classList.add("is-visible");
+        if (window.gsap && !reducedMotion) {
+          window.gsap.fromTo(
+            jumpBtn,
+            { y: 10, scale: 0.9, autoAlpha: 0 },
+            { y: 0, scale: 1, autoAlpha: 1, duration: 0.28, ease: "back.out(1.8)", overwrite: "auto" },
+          );
+        }
+      } else if (!visible && wasVisible) {
+        if (window.gsap && !reducedMotion) {
+          window.gsap.to(jumpBtn, {
+            y: 8,
+            autoAlpha: 0,
+            duration: 0.16,
+            ease: "power2.in",
+            overwrite: "auto",
+            onComplete: () => {
+              jumpBtn.classList.remove("is-visible");
+              window.gsap.set(jumpBtn, { clearProps: "transform,opacity,visibility" });
+            },
+          });
+        } else {
+          jumpBtn.classList.remove("is-visible");
+        }
+      }
+    }
+
+    function scrollChatToBottom(listEl, jumpBtn, smooth) {
+      if (!listEl) return;
+      if (smooth && typeof listEl.scrollTo === "function") {
+        listEl.scrollTo({ top: listEl.scrollHeight, behavior: "smooth" });
+      } else {
+        listEl.scrollTop = listEl.scrollHeight;
+      }
+      setJumpBtnVisible(jumpBtn, false);
+    }
+
+    chatListEl.addEventListener("scroll", () => {
+      if (isNearBottom(chatListEl)) setJumpBtnVisible(chatJumpBtn, false);
+    }, { passive: true });
+    fsChatListEl.addEventListener("scroll", () => {
+      if (isNearBottom(fsChatListEl)) setJumpBtnVisible(fsChatJumpBtn, false);
+    }, { passive: true });
+    if (chatJumpBtn) {
+      chatJumpBtn.addEventListener("click", () => scrollChatToBottom(chatListEl, chatJumpBtn, true));
+    }
+    if (fsChatJumpBtn) {
+      fsChatJumpBtn.addEventListener("click", () => scrollChatToBottom(fsChatListEl, fsChatJumpBtn, true));
+    }
+
     resyncBtn.addEventListener("click", () => {
       if (window.gsap && !reducedMotion && resyncIcon) {
         window.gsap.to(resyncIcon, { rotation: "+=360", duration: 0.52, ease: "power2.inOut", overwrite: "auto" });
       }
       forceNextStateSync = true;
       setSyncDot("buffering");
+      showToast("Menyinkronkan pemutar...", "warn");
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: "heartbeat" }));
       } else if (!ws || ws.readyState === WebSocket.CLOSED) {
@@ -3430,13 +3694,32 @@ export function renderRoomPage(opts: {
       }
     });
 
-    nameBtn.addEventListener("click", () => {
+    function saveDisplayName() {
       const val = nameInput.value.trim().slice(0, 24);
+      if (!val) {
+        showToast("Nama tampilan tidak boleh kosong.", "error");
+        nameInput.focus();
+        return;
+      }
       localStorage.setItem("watchout_name", val);
-      if (ws && ws.readyState === WebSocket.OPEN && val) {
+      nameInput.value = val;
+      if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: "rename", name: val }));
       }
-    });
+      nameBtn.textContent = "Tersimpan!";
+      showToast("Nama diubah menjadi " + val);
+      setTimeout(() => { nameBtn.textContent = "Ubah"; }, 1600);
+    }
+
+    if (nameForm) {
+      nameForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        nameInput.blur();
+        saveDisplayName();
+      });
+    } else {
+      nameBtn.addEventListener("click", saveDisplayName);
+    }
 
     function isNativeFs() {
       return document.fullscreenElement === playerShell || document.webkitFullscreenElement === playerShell;
@@ -3549,6 +3832,16 @@ export function renderRoomPage(opts: {
     window.addEventListener("orientationchange", syncFsUi);
     document.addEventListener("keydown", (e) => {
       if (e.key !== "Escape") return;
+      if (closeRoomModal && closeRoomModal.classList.contains("is-open")) {
+        e.preventDefault();
+        closeSimpleModal(closeRoomModal, closeRoomBtn);
+        return;
+      }
+      if (copyFallbackModal && copyFallbackModal.classList.contains("is-open")) {
+        e.preventDefault();
+        closeSimpleModal(copyFallbackModal, copyBtn);
+        return;
+      }
       if (driveModal && driveModal.classList.contains("is-open")) {
         e.preventDefault();
         closeDriveModal();
@@ -3575,6 +3868,16 @@ export function renderRoomPage(opts: {
       fsReplyText.textContent = replyTarget.text;
       chatReplyBar.style.display = "flex";
       fsChatReplyBar.style.display = "flex";
+      if (window.gsap && !reducedMotion) {
+        const activeBar = playerShell.classList.contains("is-fs") && fsChatDrawer.classList.contains("is-open")
+          ? fsChatReplyBar
+          : chatReplyBar;
+        window.gsap.fromTo(
+          activeBar,
+          { y: 6, autoAlpha: 0 },
+          { y: 0, autoAlpha: 1, duration: 0.22, ease: "power2.out", overwrite: "auto", clearProps: "transform" },
+        );
+      }
       if (playerShell.classList.contains("is-fs") && fsChatDrawer.classList.contains("is-open")) {
         fsChatInput.focus();
       } else {
@@ -3635,7 +3938,9 @@ export function renderRoomPage(opts: {
       }
     }
 
-    function appendChatTo(listEl, emptyEl, m, animate) {
+    function appendChatTo(listEl, emptyEl, jumpBtn, m, animate) {
+      const wasNearBottom = !animate || isNearBottom(listEl);
+      const isMe = m.kind !== "system" && (m.senderId === myClientId || myClientIds.has(m.senderId));
       if (emptyEl) emptyEl.style.display = "none";
       const wrap = document.createElement("div");
       if (m.id) wrap.dataset.msgId = m.id;
@@ -3649,7 +3954,6 @@ export function renderRoomPage(opts: {
         time.textContent = new Date(m.sentAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
         wrap.append(body, time);
       } else {
-        const isMe = m.senderId === myClientId || myClientIds.has(m.senderId);
         wrap.className = "chat-msg " + (isMe ? "is-me" : "is-other") + (animate ? " is-live" : "");
         const meta = document.createElement("div");
         meta.className = "chat-meta";
@@ -3699,7 +4003,12 @@ export function renderRoomPage(opts: {
           { y: 0, autoAlpha: 1, duration: 0.26, ease: "power2.out", overwrite: "auto", clearProps: "transform" },
         );
       }
-      listEl.scrollTop = listEl.scrollHeight;
+      if (wasNearBottom || isMe) {
+        listEl.scrollTop = listEl.scrollHeight;
+        setJumpBtnVisible(jumpBtn, false);
+      } else if (m.kind !== "system") {
+        setJumpBtnVisible(jumpBtn, true);
+      }
     }
 
     function appendChat(m, isLive = true) {
@@ -3707,8 +4016,8 @@ export function renderRoomPage(opts: {
       renderedMsgIds.add(m.id);
       localMessages.push(m);
       if (localMessages.length > 100) localMessages.shift();
-      appendChatTo(chatListEl, chatEmptyEl, m, isLive);
-      appendChatTo(fsChatListEl, fsChatEmptyEl, m, isLive);
+      appendChatTo(chatListEl, chatEmptyEl, chatJumpBtn, m, isLive);
+      appendChatTo(fsChatListEl, fsChatEmptyEl, fsChatJumpBtn, m, isLive);
       const isFromOther = isLive && m.kind !== "system" && m.senderId !== myClientId && !myClientIds.has(m.senderId);
       if (isFromOther) {
         if (playerShell.classList.contains("is-fs") && !fsChatDrawer.classList.contains("is-open")) {
@@ -3729,22 +4038,59 @@ export function renderRoomPage(opts: {
           await navigator.clipboard.writeText(CFG.inviteUrl);
           if (copyBtnLabel) copyBtnLabel.textContent = "Tersalin!";
           else copyBtn.textContent = "Tersalin!";
+          showToast("Link undangan disalin!");
           setTimeout(() => {
             if (copyBtnLabel) copyBtnLabel.textContent = "Salin Link";
             else copyBtn.textContent = "Salin Link";
           }, 1800);
         } catch {
-          prompt("Salin link room privat ini:", CFG.inviteUrl);
+          if (copyFallbackInput && copyFallbackModal) {
+            copyFallbackInput.value = CFG.inviteUrl;
+            openSimpleModal(copyFallbackModal, copyFallbackInput);
+            copyFallbackInput.select();
+          }
         }
       });
     }
 
+    if (copyFallbackCloseBtn) {
+      copyFallbackCloseBtn.addEventListener("click", () => closeSimpleModal(copyFallbackModal, copyBtn));
+    }
+    if (copyFallbackModal) {
+      copyFallbackModal.addEventListener("click", (e) => {
+        if (e.target === copyFallbackModal) closeSimpleModal(copyFallbackModal, copyBtn);
+      });
+    }
+
     if (closeRoomBtn) {
-      closeRoomBtn.addEventListener("click", async () => {
-        if (!confirm("Tutup room ini untuk semua penonton?")) return;
-        const q = CFG.inviteKey ? "?key=" + encodeURIComponent(CFG.inviteKey) : "";
-        await fetch("/api/rooms/" + encodeURIComponent(CFG.roomId) + q, { method: "DELETE" });
-        location.href = "/";
+      closeRoomBtn.addEventListener("click", () => {
+        openSimpleModal(closeRoomModal, cancelCloseRoomBtn);
+      });
+    }
+    if (cancelCloseRoomBtn) {
+      cancelCloseRoomBtn.addEventListener("click", () => closeSimpleModal(closeRoomModal, closeRoomBtn));
+    }
+    if (closeRoomModal) {
+      closeRoomModal.addEventListener("click", (e) => {
+        if (e.target === closeRoomModal) closeSimpleModal(closeRoomModal, closeRoomBtn);
+      });
+    }
+    if (confirmCloseRoomBtn) {
+      confirmCloseRoomBtn.addEventListener("click", async () => {
+        confirmCloseRoomBtn.disabled = true;
+        confirmCloseRoomBtn.textContent = "Menutup...";
+        try {
+          const q = CFG.inviteKey ? "?key=" + encodeURIComponent(CFG.inviteKey) : "";
+          const res = await fetch("/api/rooms/" + encodeURIComponent(CFG.roomId) + q, { method: "DELETE" });
+          if (!res.ok) throw new Error("Gagal menutup room.");
+          if (window.__woShowLoader) window.__woShowLoader("Menutup room...");
+          location.href = "/";
+        } catch (err) {
+          confirmCloseRoomBtn.disabled = false;
+          confirmCloseRoomBtn.textContent = "Ya, Tutup Room";
+          closeSimpleModal(closeRoomModal, closeRoomBtn);
+          showToast(err.message || "Gagal menutup room.", "error");
+        }
       });
     }
 
@@ -3863,6 +4209,7 @@ export function renderRoomPage(opts: {
         if (!res.ok) throw new Error(data.error || "Gagal menambah ke queue.");
         queueInput.value = "";
         renderQueue(data.queue);
+        showToast("Film ditambahkan ke antrean");
       } catch (err) {
         queueErrEl.textContent = err.message;
         queueErrEl.style.display = "block";
@@ -4270,9 +4617,7 @@ export function renderRoomPage(opts: {
     }, 5000);
 
     if (!CFG.isCreator && !initialName) {
-      document.body.classList.add("modal-lock");
-      nameModal.classList.add("is-open");
-      guestNameInput.focus();
+      openSimpleModal(nameModal, guestNameInput);
       guestNameForm.addEventListener("submit", (e) => {
         e.preventDefault();
         const val = guestNameInput.value.trim().slice(0, 24);
@@ -4286,8 +4631,7 @@ export function renderRoomPage(opts: {
         localStorage.setItem("watchout_name", val);
         nameInput.value = val;
         guestNameInput.blur();
-        nameModal.classList.remove("is-open");
-        document.body.classList.remove("modal-lock");
+        closeSimpleModal(nameModal, null);
         connect();
       });
     } else {
