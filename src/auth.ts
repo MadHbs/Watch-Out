@@ -3,11 +3,21 @@ export interface AppUser {
   password: string;
 }
 
+export const DEFAULT_ADMIN_DRIVE_EMAIL = "watchoutadmin@gmail.com";
+
+export interface ServiceAccountConfig {
+  clientEmail: string;
+  privateKey: string;
+  folderId?: string;
+  label?: string;
+}
+
 export interface AuthConfig {
   clientId: string;
   clientSecret: string;
   redirectUri?: string;
   sessionSecret: string;
+  serviceAccount?: ServiceAccountConfig;
   appUsers?: AppUser[];
   /** @deprecated Prefer appUsers; kept for single-user backward compatibility. */
   appUsername?: string;
@@ -22,14 +32,170 @@ export interface UserSession {
   accessToken: string;
   refreshToken?: string;
   expiresAt: number;
+  authMode?: "oauth" | "service_account";
   refreshPromise?: Promise<string | null>;
 }
 
 const APP_COOKIE = "wo_app";
 const SESSION_COOKIE = "wo_sid";
 const OAUTH_STATE_COOKIE = "wo_oauth_state";
+const DRIVE_READONLY_SCOPE = "https://www.googleapis.com/auth/drive.readonly";
+const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
+const FOLDER_ID_RE = /^[a-zA-Z0-9_-]{10,120}$/;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
+
+interface CachedSaToken {
+  token: string;
+  expiresAt: number;
+  refreshPromise?: Promise<string | null>;
+}
+
+const saKeyCache = new Map<string, CryptoKey>();
+const saTokenCache = new Map<string, CachedSaToken>();
+
+/** Extracts a Google Drive folder ID from a raw ID or Drive folder URL. */
+export function parseDriveFolderId(raw?: string): string | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed) return undefined;
+  if (FOLDER_ID_RE.test(trimmed)) return trimmed;
+  const match = trimmed.match(/\/folders\/([a-zA-Z0-9_-]{10,120})/);
+  return match?.[1];
+}
+
+/** Parses Service Account credentials from full JSON key or separate email/private-key env vars. */
+export function parseServiceAccountConfig(env: {
+  json?: string;
+  clientEmail?: string;
+  privateKey?: string;
+  folderId?: string;
+  label?: string;
+}): ServiceAccountConfig | undefined {
+  let clientEmail = env.clientEmail?.trim() ?? "";
+  let privateKey = env.privateKey?.trim() ?? "";
+
+  const rawJson = env.json?.trim();
+  if (rawJson) {
+    try {
+      const parsed = JSON.parse(rawJson) as { client_email?: unknown; private_key?: unknown };
+      if (typeof parsed.client_email === "string" && parsed.client_email.trim()) {
+        clientEmail = parsed.client_email.trim();
+      }
+      if (typeof parsed.private_key === "string" && parsed.private_key.trim()) {
+        privateKey = parsed.private_key.trim();
+      }
+    } catch {
+      // Ignore malformed JSON so fallback or misconfigured state stays explicit.
+    }
+  }
+
+  if (!clientEmail || !privateKey) return undefined;
+  return {
+    clientEmail,
+    privateKey: privateKey.replace(/\\n/g, "\n"),
+    folderId: parseDriveFolderId(env.folderId),
+    label: env.label?.trim() || DEFAULT_ADMIN_DRIVE_EMAIL,
+  };
+}
+
+function pemToDer(pem: string): Uint8Array {
+  const body = pem
+    .replace(/\\n/g, "\n")
+    .replace(/-----BEGIN [^-]+-----/g, "")
+    .replace(/-----END [^-]+-----/g, "")
+    .replace(/\s+/g, "");
+  const bin = atob(body);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function saCacheKey(sa: Pick<ServiceAccountConfig, "clientEmail" | "privateKey">): string {
+  return `${sa.clientEmail}:${sa.privateKey.length}:${sa.privateKey.slice(-32)}`;
+}
+
+/** Signs a Google OAuth2 RS256 JWT assertion using Web Crypto (Workers & Deno compatible). */
+export async function signServiceAccountJwt(
+  sa: Pick<ServiceAccountConfig, "clientEmail" | "privateKey">,
+  nowSec = Math.floor(Date.now() / 1000),
+): Promise<string> {
+  const keyId = saCacheKey(sa);
+  let key = saKeyCache.get(keyId);
+  if (!key) {
+    const der = pemToDer(sa.privateKey);
+    key = await crypto.subtle.importKey(
+      "pkcs8",
+      der as BufferSource,
+      { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+      false,
+      ["sign"],
+    );
+    if (saKeyCache.size >= 8) saKeyCache.clear();
+    saKeyCache.set(keyId, key);
+  }
+
+  const header = toBase64Url(encoder.encode(JSON.stringify({ alg: "RS256", typ: "JWT" })));
+  const claim = toBase64Url(
+    encoder.encode(
+      JSON.stringify({
+        iss: sa.clientEmail,
+        scope: DRIVE_READONLY_SCOPE,
+        aud: GOOGLE_TOKEN_URL,
+        iat: nowSec,
+        exp: nowSec + 3600,
+      }),
+    ),
+  );
+  const signingInput = `${header}.${claim}`;
+  const sig = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, encoder.encode(signingInput));
+  return `${signingInput}.${toBase64Url(new Uint8Array(sig))}`;
+}
+
+/** Mints and caches a Google Drive access token for a configured Service Account. */
+export async function getServiceAccountAccessToken(
+  sa: ServiceAccountConfig,
+  forceRefresh = false,
+  fetchFn: typeof fetch = fetch,
+): Promise<string | null> {
+  const keyId = saCacheKey(sa);
+  let entry = saTokenCache.get(keyId);
+  if (!entry) {
+    if (saTokenCache.size >= 8) saTokenCache.clear();
+    entry = { token: "", expiresAt: 0 };
+    saTokenCache.set(keyId, entry);
+  }
+
+  if (!forceRefresh && entry.token && Date.now() < entry.expiresAt - 60_000) {
+    return entry.token;
+  }
+
+  if (!entry.refreshPromise) {
+    entry.refreshPromise = (async () => {
+      try {
+        const assertion = await signServiceAccountJwt(sa);
+        const res = await fetchFn(GOOGLE_TOKEN_URL, {
+          method: "POST",
+          headers: { "content-type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({
+            grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+            assertion,
+          }),
+        });
+        if (!res.ok) return null;
+        const data = (await res.json()) as { access_token?: string; expires_in?: number };
+        if (!data.access_token) return null;
+        entry!.token = data.access_token;
+        entry!.expiresAt = Date.now() + (data.expires_in ?? 3600) * 1000;
+        return entry!.token;
+      } catch {
+        return null;
+      } finally {
+        entry!.refreshPromise = undefined;
+      }
+    })();
+  }
+  return await entry.refreshPromise;
+}
 
 /** Parses APP_USERS (comma/newline "user:pass" or JSON) with APP_USERNAME/APP_PASSWORD fallback. */
 export function parseAppUsers(
@@ -221,12 +387,59 @@ export class SessionStore {
         : []);
   }
 
-  isConfigured(): boolean {
+  hasOAuth(): boolean {
     return Boolean(this.config.clientId && this.config.clientSecret);
+  }
+
+  hasServiceAccount(): boolean {
+    return Boolean(
+      this.config.serviceAccount?.clientEmail && this.config.serviceAccount?.privateKey,
+    );
+  }
+
+  isConfigured(): boolean {
+    return this.hasServiceAccount() || this.hasOAuth();
+  }
+
+  getDriveFolderId(): string | undefined {
+    return this.config.serviceAccount?.folderId;
+  }
+
+  getDriveLabel(): string {
+    return this.config.serviceAccount?.label || DEFAULT_ADMIN_DRIVE_EMAIL;
   }
 
   getOAuthCredentials(): { clientId: string; clientSecret: string } {
     return { clientId: this.config.clientId, clientSecret: this.config.clientSecret };
+  }
+
+  async getServiceAccountToken(
+    forceRefresh = false,
+    fetchFn: typeof fetch = fetch,
+  ): Promise<string | null> {
+    if (!this.config.serviceAccount) return null;
+    return await getServiceAccountAccessToken(this.config.serviceAccount, forceRefresh, fetchFn);
+  }
+
+  /** Resolves the active Drive session: automatic admin Service Account session when configured, or user OAuth cookie. */
+  async resolveDriveSession(
+    req: Request,
+    appUser?: string | null,
+  ): Promise<UserSession | null> {
+    if (this.hasServiceAccount()) {
+      const user = appUser !== undefined ? appUser : await this.getAppUser(req);
+      if (!user) return null;
+      const slug = user.trim().toLowerCase();
+      return {
+        sid: `sa:${slug}`,
+        userId: `app:${slug}`,
+        name: user,
+        accessToken: "",
+        expiresAt: 0,
+        authMode: "service_account",
+      };
+    }
+    return await this.getSession(req);
   }
 
   isAppAuthConfigured(): boolean {
@@ -308,12 +521,23 @@ export class SessionStore {
     return buildCookie(SESSION_COOKIE, "", { maxAge: 0, secure: isHttpsRequest(req) });
   }
 
-  /** Ensures a valid OAuth access token, deduplicating concurrent refresh calls. */
+  /** Ensures a valid Drive access token (Service Account or OAuth), deduplicating concurrent refreshes. */
   async getValidAccessToken(
     session: UserSession,
     forceRefresh = false,
     fetchFn: typeof fetch = fetch,
   ): Promise<string | null> {
+    if (
+      this.hasServiceAccount() &&
+      (session.authMode === "service_account" || !session.refreshToken)
+    ) {
+      const token = await this.getServiceAccountToken(forceRefresh, fetchFn);
+      if (!token) return null;
+      session.accessToken = token;
+      session.expiresAt = Date.now() + 55 * 60_000;
+      return token;
+    }
+
     const stillValid = !forceRefresh && Date.now() < session.expiresAt - 60_000;
     if (stillValid) return session.accessToken;
     if (!session.refreshToken) return forceRefresh ? null : session.accessToken;
@@ -327,7 +551,7 @@ export class SessionStore {
             refresh_token: session.refreshToken!,
             grant_type: "refresh_token",
           });
-          const res = await fetchFn("https://oauth2.googleapis.com/token", {
+          const res = await fetchFn(GOOGLE_TOKEN_URL, {
             method: "POST",
             headers: { "content-type": "application/x-www-form-urlencoded" },
             body,
@@ -347,7 +571,7 @@ export class SessionStore {
   }
 
   startOAuth(req: Request): Response {
-    if (!this.isConfigured()) {
+    if (!this.hasOAuth()) {
       return new Response("GOOGLE_CLIENT_ID dan GOOGLE_CLIENT_SECRET belum dikonfigurasi.", { status: 500 });
     }
     const secure = isHttpsRequest(req);

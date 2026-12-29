@@ -62,6 +62,7 @@ interface VideoTicketPayload {
   m?: string;
   a: string;
   r?: string;
+  sa?: 1;
   exp?: number;
 }
 
@@ -92,6 +93,7 @@ export async function handleVideoTicketRequest(
   opts: {
     secret: string;
     authConfig?: Pick<AuthConfig, "clientId" | "clientSecret">;
+    getServiceAccountToken?: (forceRefresh?: boolean) => Promise<string | null>;
     fetchFn?: typeof fetch;
     maxChunkBytes?: number;
   },
@@ -120,6 +122,12 @@ export async function handleVideoTicketRequest(
   let currentAccess = ticket.a;
   const getToken = async (forceRefresh = false): Promise<string | null> => {
     if (!forceRefresh) return currentAccess;
+    if ((ticket.sa === 1 || !ticket.r) && opts.getServiceAccountToken) {
+      const saToken = await opts.getServiceAccountToken(true);
+      if (!saToken) return null;
+      currentAccess = saToken;
+      return currentAccess;
+    }
     if (!ticket.r || !opts.authConfig?.clientId || !opts.authConfig?.clientSecret) return null;
     const res = await fetchFn("https://oauth2.googleapis.com/token", {
       method: "POST",
@@ -174,12 +182,16 @@ export function createAppHandler(deps: AppDeps): (req: Request) => Promise<Respo
     if (!videoProxy) return null;
     const accessToken = await getCreatorAccessToken(room, forceRefresh);
     if (!accessToken) return null;
+    const isServiceAccount =
+      room.creatorSession.authMode === "service_account" ||
+      (!room.creatorSession.refreshToken && deps.sessions.hasServiceAccount());
     const ticket = await encryptJson(
       {
         f: file.id,
         m: file.mimeType || "video/mp4",
         a: accessToken,
         ...(room.creatorSession.refreshToken ? { r: room.creatorSession.refreshToken } : {}),
+        ...(isServiceAccount ? { sa: 1 as const } : {}),
         exp: Date.now() + 1000 * 60 * 60 * 6,
       },
       videoProxy.secret,
@@ -200,6 +212,9 @@ export function createAppHandler(deps: AppDeps): (req: Request) => Promise<Respo
       return await handleVideoTicketRequest(req, {
         secret: videoProxy.secret,
         authConfig: deps.sessions.getOAuthCredentials(),
+        getServiceAccountToken: deps.sessions.hasServiceAccount()
+          ? (force) => deps.sessions.getServiceAccountToken(force, fetchFn)
+          : undefined,
         fetchFn,
         maxChunkBytes: deps.maxStreamChunkBytes ?? WORKER_CHUNK_BYTES,
       });
@@ -239,12 +254,17 @@ export function createAppHandler(deps: AppDeps): (req: Request) => Promise<Respo
 
     if (req.method === "GET" && pathname === "/") {
       const appUser = await deps.sessions.getAppUser(req);
-      const googleSession = appUser ? await deps.sessions.getSession(req) : null;
+      const sharedDriveMode = deps.sessions.hasServiceAccount();
+      const googleSession = appUser && !sharedDriveMode ? await deps.sessions.getSession(req) : null;
       return new Response(
         renderHomePage({
           configured: deps.sessions.isConfigured() && deps.sessions.isAppAuthConfigured(),
           appUser,
-          googleUser: googleSession ? { name: googleSession.name } : null,
+          googleUser: sharedDriveMode
+            ? { name: deps.sessions.getDriveLabel() }
+            : (googleSession ? { name: googleSession.name } : null),
+          sharedDriveMode,
+          driveLabel: sharedDriveMode ? deps.sessions.getDriveLabel() : undefined,
         }),
         { headers: { "content-type": "text/html; charset=utf-8" } },
       );
@@ -272,13 +292,17 @@ export function createAppHandler(deps: AppDeps): (req: Request) => Promise<Respo
 
     if (req.method === "GET" && pathname === "/auth/google") {
       const appUser = await deps.sessions.getAppUser(req);
-      if (!appUser) return new Response(null, { status: 302, headers: { location: "/" } });
+      if (!appUser || deps.sessions.hasServiceAccount()) {
+        return new Response(null, { status: 302, headers: { location: "/" } });
+      }
       return deps.sessions.startOAuth(req);
     }
 
     if (req.method === "GET" && pathname === "/auth/google/callback") {
       const appUser = await deps.sessions.getAppUser(req);
-      if (!appUser) return new Response(null, { status: 302, headers: { location: "/" } });
+      if (!appUser || deps.sessions.hasServiceAccount()) {
+        return new Response(null, { status: 302, headers: { location: "/" } });
+      }
       return await deps.sessions.handleCallback(req, fetchFn);
     }
 
@@ -295,25 +319,29 @@ export function createAppHandler(deps: AppDeps): (req: Request) => Promise<Respo
       if (!appUser) {
         return Response.json({ error: "Silakan login terlebih dahulu." }, { status: 401 });
       }
-      const session = await deps.sessions.getSession(req);
+      const session = await deps.sessions.resolveDriveSession(req, appUser);
       if (!session) {
         return Response.json({ error: "Silakan hubungkan Google Drive terlebih dahulu." }, { status: 401 });
       }
       const q = url.searchParams.get("q") ?? undefined;
       const pageToken = url.searchParams.get("pageToken") ?? undefined;
+      const folderId = deps.sessions.getDriveFolderId();
 
       let token = await deps.sessions.getValidAccessToken(session, false, fetchFn);
       if (!token) {
-        return Response.json({ error: "Sesi Google kedaluwarsa. Silakan login ulang." }, { status: 401 });
+        const msg = deps.sessions.hasServiceAccount()
+          ? "Gagal terhubung ke Google Drive admin. Periksa konfigurasi Service Account."
+          : "Sesi Google kedaluwarsa. Silakan login ulang.";
+        return Response.json({ error: msg }, { status: deps.sessions.hasServiceAccount() ? 502 : 401 });
       }
       try {
-        return Response.json(await listDriveVideos(token, { q, pageToken }, fetchFn));
+        return Response.json(await listDriveVideos(token, { q, pageToken, folderId }, fetchFn));
       } catch (err) {
         if (err instanceof DriveApiError && err.status === 401) {
           token = await deps.sessions.getValidAccessToken(session, true, fetchFn);
           if (token) {
             try {
-              return Response.json(await listDriveVideos(token, { q, pageToken }, fetchFn));
+              return Response.json(await listDriveVideos(token, { q, pageToken, folderId }, fetchFn));
             } catch (retryErr) {
               const msg = retryErr instanceof Error ? retryErr.message : "Gagal memuat Drive.";
               return Response.json({ error: msg }, { status: 400 });
@@ -338,7 +366,7 @@ export function createAppHandler(deps: AppDeps): (req: Request) => Promise<Respo
       if (!appUser) {
         return Response.json({ error: "Silakan login terlebih dahulu." }, { status: 401 });
       }
-      const session = await deps.sessions.getSession(req);
+      const session = await deps.sessions.resolveDriveSession(req, appUser);
       if (!session) {
         return Response.json({ error: "Hubungkan Google Drive terlebih dahulu lewat tombol Pilih Film." }, { status: 401 });
       }
@@ -353,13 +381,27 @@ export function createAppHandler(deps: AppDeps): (req: Request) => Promise<Respo
         return Response.json({ error: "Link atau ID file Google Drive tidak valid." }, { status: 400 });
       }
 
-      const token = await deps.sessions.getValidAccessToken(session, false, fetchFn);
+      let token = await deps.sessions.getValidAccessToken(session, false, fetchFn);
       if (!token) {
-        return Response.json({ error: "Sesi Google kedaluwarsa. Silakan login ulang." }, { status: 401 });
+        const msg = deps.sessions.hasServiceAccount()
+          ? "Gagal terhubung ke Google Drive admin. Periksa konfigurasi Service Account."
+          : "Sesi Google kedaluwarsa. Silakan login ulang.";
+        return Response.json({ error: msg }, { status: deps.sessions.hasServiceAccount() ? 502 : 401 });
       }
 
       try {
-        const meta = await fetchDriveFileMeta(fileId, token, fetchFn);
+        let meta;
+        try {
+          meta = await fetchDriveFileMeta(fileId, token, fetchFn);
+        } catch (err) {
+          if (err instanceof DriveApiError && err.status === 401) {
+            token = await deps.sessions.getValidAccessToken(session, true, fetchFn);
+            if (!token) throw err;
+            meta = await fetchDriveFileMeta(fileId, token, fetchFn);
+          } else {
+            throw err;
+          }
+        }
         const room = await deps.rooms.createRoom(session, meta);
         const roomUrl = `/r/${room.id}?key=${encodeURIComponent(room.inviteSecret)}`;
         return Response.json({ roomId: room.id, roomUrl }, { status: 201 });
@@ -376,7 +418,8 @@ export function createAppHandler(deps: AppDeps): (req: Request) => Promise<Respo
       if (!room) {
         return renderErrorPage("Room Tidak Ditemukan", "Room ini sudah ditutup atau link tidak valid.", 404);
       }
-      const session = await deps.sessions.getSession(req);
+      const appUser = await deps.sessions.getAppUser(req);
+      const session = await deps.sessions.resolveDriveSession(req, appUser);
       const access = authorizeRoomAccess(room, key, session);
       if (!access.allowed) {
         return renderErrorPage(
@@ -392,7 +435,6 @@ export function createAppHandler(deps: AppDeps): (req: Request) => Promise<Respo
         ? `${proto}://${host}/r/${room.id}?key=${encodeURIComponent(room.inviteSecret)}`
         : null;
 
-      const appUser = await deps.sessions.getAppUser(req);
       const defaultName = appUser ?? (access.isCreator ? room.creatorName : session?.name ?? null);
       const streamUrl = await mintWorkerVideoUrl(room, room.file);
       return new Response(
@@ -404,6 +446,8 @@ export function createAppHandler(deps: AppDeps): (req: Request) => Promise<Respo
           inviteUrl,
           isCreator: access.isCreator,
           hasGoogle: Boolean(appUser && session),
+          sharedDriveMode: deps.sessions.hasServiceAccount(),
+          driveLabel: deps.sessions.hasServiceAccount() ? deps.sessions.getDriveLabel() : undefined,
           defaultName,
           streamUrl,
           useVideoProxy: Boolean(videoProxy),
@@ -421,7 +465,7 @@ export function createAppHandler(deps: AppDeps): (req: Request) => Promise<Respo
       });
       if (!room) return new Response("Room tidak ditemukan", { status: 404 });
 
-      const session = await deps.sessions.getSession(req);
+      const session = await deps.sessions.resolveDriveSession(req);
       if (req.method === "DELETE" && !sub) {
         if (!session || session.userId !== room.creatorId) {
           return new Response("Hanya pembuat room yang dapat menutup room.", { status: 403 });
@@ -541,8 +585,8 @@ export function createAppHandler(deps: AppDeps): (req: Request) => Promise<Respo
       const room = await deps.rooms.getRoom(roomId, key);
       if (!room) return new Response("Room tidak ditemukan", { status: 404 });
 
-      const session = await deps.sessions.getSession(req);
       const appUser = await deps.sessions.getAppUser(req);
+      const session = await deps.sessions.resolveDriveSession(req, appUser);
       const access = authorizeRoomAccess(room, key, session);
       if (!access.allowed) return new Response("Akses ditolak", { status: 403 });
 

@@ -1,5 +1,12 @@
 import worker from "../cloudflare/worker.js";
-import { parseAppUsers, SessionStore } from "../src/auth.ts";
+import {
+  DEFAULT_ADMIN_DRIVE_EMAIL,
+  parseAppUsers,
+  parseDriveFolderId,
+  parseServiceAccountConfig,
+  SessionStore,
+  signServiceAccountJwt,
+} from "../src/auth.ts";
 import {
   type CfWebSocketLike,
   type CfWorkerEnv,
@@ -1383,4 +1390,198 @@ Deno.test("Cloudflare Workers + Durable Objects run rooms, WebSocket hibernation
   );
   const afterDir = await afterDirRes.json() as { rooms: unknown[] };
   assertEquals(afterDir.rooms.length, 0);
+});
+
+Deno.test("Service Account mode serves admin Drive catalog without user Google OAuth and isolates room creators", async () => {
+  const keyPair = await crypto.subtle.generateKey(
+    {
+      name: "RSASSA-PKCS1-v1_5",
+      modulusLength: 2048,
+      publicExponent: new Uint8Array([1, 0, 1]),
+      hash: "SHA-256",
+    },
+    true,
+    ["sign", "verify"],
+  );
+  const pkcs8 = new Uint8Array(await crypto.subtle.exportKey("pkcs8", keyPair.privateKey));
+  let bin = "";
+  for (const b of pkcs8) bin += String.fromCharCode(b);
+  const pem = `-----BEGIN PRIVATE KEY-----\n${btoa(bin)}\n-----END PRIVATE KEY-----`;
+
+  assertEquals(
+    parseDriveFolderId("https://drive.google.com/drive/folders/1AdminFolder1234567?usp=sharing"),
+    "1AdminFolder1234567",
+  );
+  const parsedSa = parseServiceAccountConfig({
+    json: JSON.stringify({
+      client_email: "watchout-sa@watchout.iam.gserviceaccount.com",
+      private_key: pem.replace(/\n/g, "\\n"),
+    }),
+    folderId: "https://drive.google.com/drive/folders/1AdminFolder1234567",
+  });
+  assertEquals(parsedSa?.clientEmail, "watchout-sa@watchout.iam.gserviceaccount.com");
+  assertEquals(parsedSa?.folderId, "1AdminFolder1234567");
+  assertEquals(parsedSa?.label, DEFAULT_ADMIN_DRIVE_EMAIL);
+
+  // Verify real RS256 JWT signature against the matching public key.
+  const jwt = await signServiceAccountJwt(parsedSa!);
+  const [h, p, s] = jwt.split(".");
+  const pad = "=".repeat((4 - (s.length % 4)) % 4);
+  const sigBin = atob(s.replace(/-/g, "+").replace(/_/g, "/") + pad);
+  const sigBytes = new Uint8Array(sigBin.length);
+  for (let i = 0; i < sigBin.length; i++) sigBytes[i] = sigBin.charCodeAt(i);
+  const verifiedSig = await crypto.subtle.verify(
+    "RSASSA-PKCS1-v1_5",
+    keyPair.publicKey,
+    sigBytes,
+    new TextEncoder().encode(`${h}.${p}`),
+  );
+  assertEquals(verifiedSig, true);
+
+  let tokenCalls = 0;
+  let lastDriveQuery = "";
+  let mediaCalls = 0;
+  const mockFetch: typeof fetch = (input, init) => {
+    const url = String(input);
+    if (url === "https://oauth2.googleapis.com/token") {
+      tokenCalls++;
+      return Promise.resolve(Response.json({ access_token: `sa-tok-${tokenCalls}`, expires_in: 3600 }));
+    }
+    if (url.includes("googleapis.com/drive/v3/files?")) {
+      lastDriveQuery = new URL(url).searchParams.get("q") ?? "";
+      return Promise.resolve(
+        Response.json({
+          files: [
+            {
+              id: "1SaMovieFileId12345",
+              name: "Interstellar.2014.1080p.mp4",
+              mimeType: "video/mp4",
+              size: "2400000000",
+            },
+          ],
+        }),
+      );
+    }
+    if (url.includes("alt=media")) {
+      mediaCalls++;
+      const auth = new Headers(init?.headers).get("authorization");
+      if (mediaCalls === 1) {
+        return Promise.resolve(new Response("expired", { status: 401 }));
+      }
+      return Promise.resolve(
+        new Response(`stream:${auth}`, {
+          status: 206,
+          headers: {
+            "content-type": "video/mp4",
+            "content-range": "bytes 0-15/100",
+            "content-length": "16",
+          },
+        }),
+      );
+    }
+    if (url.includes("googleapis.com/drive/v3/files/1SaMovieFileId12345")) {
+      return Promise.resolve(
+        Response.json({
+          id: "1SaMovieFileId12345",
+          name: "Interstellar.2014.1080p.mp4",
+          mimeType: "video/mp4",
+          size: "2400000000",
+        }),
+      );
+    }
+    return Promise.resolve(new Response("not found", { status: 404 }));
+  };
+
+  // No GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET needed when Service Account is configured.
+  const sessions = new SessionStore({
+    clientId: "",
+    clientSecret: "",
+    sessionSecret: "sa-test-secret-1234567890",
+    serviceAccount: parsedSa,
+    appUsers: parseAppUsers("Jihan:pass-j,Najmi:pass-n"),
+  });
+  assertEquals(sessions.isConfigured(), true);
+  assertEquals(sessions.hasServiceAccount(), true);
+
+  const rooms = new RoomStore();
+  const handler = createHandler({
+    sessions,
+    rooms,
+    fetchFn: mockFetch,
+    videoProxy: { secret: "sa-test-secret-1234567890" },
+  });
+
+  const jihanCookie = (await sessions.createAppCookie("Jihan")).split(";")[0];
+  const najmiCookie = (await sessions.createAppCookie("Najmi")).split(";")[0];
+
+  // Home page shows embedded admin Drive library without OAuth prompt or em-dashes.
+  const homeRes = await handler(new Request("http://localhost/", { headers: { cookie: jihanCookie } }));
+  assertEquals(homeRes.status, 200);
+  const homeHtml = await homeRes.text();
+  assertStringIncludes(homeHtml, DEFAULT_ADMIN_DRIVE_EMAIL);
+  assertStringIncludes(homeHtml, "Katalog Admin");
+  assertStringIncludes(homeHtml, "Jelajahi Katalog");
+  assertStringIncludes(homeHtml, 'id="catalog-quick-search"');
+  assertEquals(homeHtml.includes("\u2014"), false);
+  assertEquals(homeHtml.includes("Hubungkan Google Drive Anda"), false);
+
+  // /api/drive/videos works with ONLY app login cookie and filters by configured folderId.
+  const listRes = await handler(
+    new Request("http://localhost/api/drive/videos", { headers: { cookie: jihanCookie } }),
+  );
+  assertEquals(listRes.status, 200);
+  const listData = await listRes.json() as { files: Array<{ id: string }> };
+  assertEquals(listData.files[0].id, "1SaMovieFileId12345");
+  assertStringIncludes(lastDriveQuery, "'1AdminFolder1234567' in parents");
+
+  // Jihan creates room without Google OAuth; Najmi cannot close Jihan's room.
+  const createRes = await handler(
+    new Request("http://localhost/api/rooms", {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: jihanCookie },
+      body: JSON.stringify({ driveInput: "1SaMovieFileId12345" }),
+    }),
+  );
+  assertEquals(createRes.status, 201);
+  const { roomId, roomUrl } = await createRes.json() as { roomId: string; roomUrl: string };
+
+  const najmiNoKey = await handler(
+    new Request(`http://localhost/r/${roomId}`, { headers: { cookie: najmiCookie } }),
+  );
+  assertEquals(najmiNoKey.status, 403);
+
+  const najmiDelete = await handler(
+    new Request(`http://localhost/api/rooms/${roomId}`, {
+      method: "DELETE",
+      headers: { cookie: najmiCookie },
+    }),
+  );
+  assertEquals(najmiDelete.status, 403);
+
+  // Room page gives logged-in user + Pilih Drive automatically and valid /video ticket with SA 401 refresh.
+  const roomRes = await handler(
+    new Request(`http://localhost${roomUrl}`, { headers: { cookie: najmiCookie } }),
+  );
+  assertEquals(roomRes.status, 200);
+  const roomHtml = await roomRes.text();
+  assertStringIncludes(roomHtml, 'id="queue-pick-btn"');
+  assertStringIncludes(roomHtml, '"sharedDriveMode":true');
+  assertEquals(roomHtml.includes("\u2014"), false);
+
+  const ticketMatch = roomHtml.match(/\/video\?token=[^"\\]+/);
+  assertEquals(Boolean(ticketMatch), true);
+  const streamRes = await handler(
+    new Request(`http://localhost${ticketMatch![0]}`, { headers: { range: "bytes=0-15" } }),
+  );
+  assertEquals(streamRes.status, 206);
+  assertStringIncludes(await streamRes.text(), "Bearer sa-tok-2");
+
+  // Creator Jihan can delete her room cleanly.
+  const jihanDelete = await handler(
+    new Request(`http://localhost/api/rooms/${roomId}`, {
+      method: "DELETE",
+      headers: { cookie: jihanCookie },
+    }),
+  );
+  assertEquals(jihanDelete.status, 200);
 });

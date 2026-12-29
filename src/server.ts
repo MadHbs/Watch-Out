@@ -4,7 +4,7 @@ import {
   type AppDeps,
   type RoomBackend,
 } from "./app.ts";
-import { parseAppUsers, randomToken, SessionStore, type AuthConfig } from "./auth.ts";
+import { parseAppUsers, parseServiceAccountConfig, randomToken, SessionStore, type AuthConfig } from "./auth.ts";
 import { RoomStore } from "./rooms.ts";
 
 export type { AppDeps, RoomBackend };
@@ -54,6 +54,13 @@ if (import.meta.main) {
     clientSecret: Deno.env.get("GOOGLE_CLIENT_SECRET") ?? "",
     redirectUri: Deno.env.get("GOOGLE_REDIRECT_URI") || undefined,
     sessionSecret: Deno.env.get("SESSION_SECRET") || randomToken(32),
+    serviceAccount: parseServiceAccountConfig({
+      json: Deno.env.get("GOOGLE_SERVICE_ACCOUNT_JSON"),
+      clientEmail: Deno.env.get("GOOGLE_SERVICE_ACCOUNT_EMAIL"),
+      privateKey: Deno.env.get("GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY"),
+      folderId: Deno.env.get("GOOGLE_DRIVE_FOLDER_ID"),
+      label: Deno.env.get("GOOGLE_DRIVE_LABEL"),
+    }),
     appUsers: parseAppUsers(
       Deno.env.get("APP_USERS"),
       Deno.env.get("APP_USERNAME"),

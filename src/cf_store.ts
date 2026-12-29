@@ -1,5 +1,12 @@
 import { type ActiveRoomSummary, createAppHandler, type RoomBackend } from "./app.ts";
-import { type AuthConfig, parseAppUsers, randomToken, SessionStore, type UserSession } from "./auth.ts";
+import {
+  type AuthConfig,
+  parseAppUsers,
+  parseServiceAccountConfig,
+  randomToken,
+  SessionStore,
+  type UserSession,
+} from "./auth.ts";
 import { type DriveFileMeta, proxyDriveVideo, WORKER_CHUNK_BYTES } from "./drive.ts";
 import {
   addRoomQueueItem,
@@ -46,6 +53,11 @@ export interface CfWorkerEnv {
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
   GOOGLE_REDIRECT_URI?: string;
+  GOOGLE_SERVICE_ACCOUNT_JSON?: string;
+  GOOGLE_SERVICE_ACCOUNT_EMAIL?: string;
+  GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY?: string;
+  GOOGLE_DRIVE_FOLDER_ID?: string;
+  GOOGLE_DRIVE_LABEL?: string;
   SESSION_SECRET?: string;
   APP_USERS?: string;
   APP_USERNAME?: string;
@@ -85,6 +97,13 @@ function buildAuthConfig(env: CfWorkerEnv): AuthConfig {
     clientSecret: env.GOOGLE_CLIENT_SECRET ?? "",
     redirectUri: env.GOOGLE_REDIRECT_URI || undefined,
     sessionSecret: env.SESSION_SECRET?.trim() ?? "",
+    serviceAccount: parseServiceAccountConfig({
+      json: env.GOOGLE_SERVICE_ACCOUNT_JSON,
+      clientEmail: env.GOOGLE_SERVICE_ACCOUNT_EMAIL,
+      privateKey: env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY,
+      folderId: env.GOOGLE_DRIVE_FOLDER_ID,
+      label: env.GOOGLE_DRIVE_LABEL,
+    }),
     appUsers: parseAppUsers(env.APP_USERS, env.APP_USERNAME, env.APP_PASSWORD),
   };
 }
@@ -152,6 +171,7 @@ function toSnapshot(room: Room): PersistedRoomSnapshot {
       accessToken: room.creatorSession.accessToken,
       refreshToken: room.creatorSession.refreshToken,
       expiresAt: room.creatorSession.expiresAt,
+      authMode: room.creatorSession.authMode,
     },
     file: room.file,
     activeFileToken: room.activeFileToken,
@@ -494,7 +514,7 @@ export class WatchRoomCore {
       if (!room) return new Response("Room tidak ditemukan", { status: 404 });
       const authConfig = buildAuthConfig(this.deps.env);
       const sessions = new SessionStore(authConfig);
-      const session = await sessions.getSession(req);
+      const session = await sessions.resolveDriveSession(req);
       const key = url.searchParams.get("key");
       const access = authorizeRoomAccess(room, key, session);
       if (!access.allowed) return new Response("Akses ditolak: room privat.", { status: 403 });
@@ -519,6 +539,7 @@ export class WatchRoomCore {
         mimeType,
         accessToken: token,
         refreshToken: room.creatorSession.refreshToken,
+        authMode: room.creatorSession.authMode,
       });
     }
 
@@ -614,6 +635,7 @@ export function createCloudflareHandler(
           accessToken: creatorSession.accessToken,
           refreshToken: creatorSession.refreshToken,
           expiresAt: creatorSession.expiresAt,
+          authMode: creatorSession.authMode,
         },
         file,
         activeFileToken,
@@ -708,6 +730,7 @@ export function createCloudflareHandler(
           mimeType?: string;
           accessToken: string;
           refreshToken?: string;
+          authMode?: "oauth" | "service_account";
         };
         const tempSession: UserSession = {
           sid: "stream",
@@ -716,6 +739,7 @@ export function createCloudflareHandler(
           accessToken: meta.accessToken,
           refreshToken: meta.refreshToken,
           expiresAt: Date.now() + 300_000,
+          authMode: meta.authMode,
         };
         return await proxyDriveVideo(
           req,

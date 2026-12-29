@@ -91,16 +91,22 @@ export async function fetchDriveFileMeta(
   return meta;
 }
 
-/** Lists video files from the user's Google Drive with thumbnails and metadata. */
+/** Lists video files from Google Drive (optionally scoped to a folder) with thumbnails and metadata. */
 export async function listDriveVideos(
   accessToken: string,
-  opts: { q?: string; pageToken?: string } = {},
+  opts: { q?: string; pageToken?: string; folderId?: string } = {},
   fetchFn: typeof fetch = fetch,
 ): Promise<{ files: DriveVideoItem[]; nextPageToken?: string }> {
+  const parts = ["mimeType contains 'video/'", "trashed = false"];
+  const folderId = opts.folderId?.trim().replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+  if (folderId) {
+    parts.push(`'${folderId}' in parents`);
+  }
   const search = opts.q?.trim().replace(/\\/g, "\\\\").replace(/'/g, "\\'");
-  const query = search
-    ? `mimeType contains 'video/' and trashed = false and name contains '${search}'`
-    : "mimeType contains 'video/' and trashed = false";
+  if (search) {
+    parts.push(`name contains '${search}'`);
+  }
+  const query = parts.join(" and ");
 
   const params = new URLSearchParams({
     q: query,

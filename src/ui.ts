@@ -684,11 +684,16 @@ export function renderHomePage(opts: {
   configured: boolean;
   appUser: string | null;
   googleUser: { name: string } | null;
+  sharedDriveMode?: boolean;
+  driveLabel?: string;
 }): string {
+  const isShared = Boolean(opts.sharedDriveMode);
+  const driveLabel = opts.driveLabel || opts.googleUser?.name || "watchoutadmin@gmail.com";
+  const hasCatalog = Boolean(isShared || opts.googleUser);
   const initials = opts.appUser ? opts.appUser.slice(0, 2).toUpperCase() : "";
   const isDash = Boolean(opts.configured && opts.appUser);
   const headerRight = opts.appUser
-    ? `<button id="header-search-btn" class="btn btn-icon btn-ghost" type="button" aria-label="Cari film di Google Drive" title="Cari film">
+    ? `<button id="header-search-btn" class="btn btn-icon btn-ghost" type="button" aria-label="${isShared ? "Cari film di katalog" : "Cari film di Google Drive"}" title="Cari film">
          <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
            <circle cx="7" cy="7" r="4.5" />
            <path d="M10.5 10.5L14 14" />
@@ -707,7 +712,7 @@ export function renderHomePage(opts: {
         <span class="tag tag-crimson">Konfigurasi Diperlukan</span>
         <h1 style="margin-top: 12px; font-size: clamp(24px, 4vw, 32px);">Lengkapi Pengaturan Server</h1>
         <p class="muted" style="margin: 10px 0 0;">
-          Setel <code>GOOGLE_CLIENT_ID</code>, <code>GOOGLE_CLIENT_SECRET</code>, dan <code>APP_USERS</code> di environment server, lalu jalankan ulang.
+          Setel <code>APP_USERS</code> bersama <code>GOOGLE_SERVICE_ACCOUNT_JSON</code> (Drive admin terpusat) atau <code>GOOGLE_CLIENT_ID</code> &amp; <code>GOOGLE_CLIENT_SECRET</code> di environment server, lalu jalankan ulang.
         </p>
       </section>`
     : !opts.appUser
@@ -811,18 +816,26 @@ export function renderHomePage(opts: {
         <div class="nf-billboard-inner">
           <div class="nf-hero-copy">
             <div class="nf-status-row js-hero-el">
-              <span class="nf-drive-pill ${opts.googleUser ? "is-ready" : "is-missing"}">
+              <span class="nf-drive-pill ${hasCatalog ? "is-ready" : "is-missing"}${isShared ? " is-shared" : ""}">
                 <span class="nf-dot" aria-hidden="true"></span>
-                <span>${opts.googleUser ? `Google Drive: ${escHtml(opts.googleUser.name)}` : "Google Drive belum terhubung"}</span>
+                ${isShared
+                  ? `<span>Katalog Admin</span><span class="nf-drive-account mono">${escHtml(driveLabel)}</span>`
+                  : `<span>${opts.googleUser ? `Google Drive: ${escHtml(opts.googleUser.name)}` : "Google Drive belum terhubung"}</span>`}
               </span>
               <span id="spotlight-meta" class="nf-meta-pill mono" style="display:none;"></span>
             </div>
 
             <h1 id="spotlight-title" class="nf-hero-title js-hero-el">
-              ${opts.googleUser ? "Pilih Film untuk Nonton Bareng" : "Hubungkan Google Drive Anda"}
+              ${isShared
+                ? "Katalog Film Watch-Out"
+                : opts.googleUser
+                ? "Pilih Film untuk Nonton Bareng"
+                : "Hubungkan Google Drive Anda"}
             </h1>
             <p id="spotlight-desc" class="nf-hero-desc js-hero-el">
-              ${opts.googleUser
+              ${isShared
+                ? "Langsung pilih film dari koleksi Drive admin tanpa login Google, lalu buat room privat dalam satu ketukan."
+                : opts.googleUser
                 ? "Pilih judul dari koleksi Drive di bawah atau buka katalog lengkap, lalu buat room privat dalam satu ketukan."
                 : "Hubungkan akun Google Drive untuk menjelajahi koleksi film Anda langsung dari beranda."}
             </p>
@@ -839,7 +852,7 @@ export function renderHomePage(opts: {
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
                   <path d="M3.5 2.2v11.6L13.5 8 3.5 2.2z" />
                 </svg>
-                <span id="pick-drive-label">${opts.googleUser ? "Pilih Film Drive" : "Hubungkan Google Drive"}</span>
+                <span id="pick-drive-label">${isShared ? "Jelajahi Katalog" : opts.googleUser ? "Pilih Film Drive" : "Hubungkan Google Drive"}</span>
               </button>
 
               <button id="toggle-link-btn" class="btn nf-cta-secondary" type="button" aria-expanded="false" aria-controls="manual-link-panel">
@@ -895,14 +908,28 @@ export function renderHomePage(opts: {
           <div id="rooms-list" class="nf-rooms-grid"></div>
         </section>
 
-        ${opts.googleUser
+        ${hasCatalog
           ? `<section id="catalog-section" class="nf-section js-section">
-              <div class="nf-row-head">
+              <div class="nf-row-head nf-catalog-head">
                 <div class="nf-row-title-wrap">
-                  <h2 class="nf-row-title">Koleksi Google Drive</h2>
+                  <h2 class="nf-row-title">${isShared ? "Katalog Film" : "Koleksi Google Drive"}</h2>
                   <span id="catalog-count" class="nf-row-count mono"></span>
                 </div>
-                <div style="display:flex; align-items:center; gap:8px;">
+                <div class="nf-catalog-controls">
+                  <form id="catalog-quick-form" class="nf-quick-search" role="search">
+                    <label class="sr-only" for="catalog-quick-search">Filter cepat judul film</label>
+                    <svg class="nf-quick-search-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+                      <circle cx="7" cy="7" r="4.5" />
+                      <path d="M10.5 10.5L14 14" />
+                    </svg>
+                    <input id="catalog-quick-search" class="nf-quick-input" type="search" enterkeyhint="search" placeholder="Filter judul..." autocomplete="off" />
+                    <button id="catalog-quick-clear" class="nf-quick-clear" type="button" aria-label="Hapus filter">×</button>
+                  </form>
+                  <button id="catalog-refresh-btn" class="btn btn-icon btn-ghost" type="button" aria-label="Muat ulang katalog film" title="Muat ulang katalog">
+                    <svg id="catalog-refresh-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                      <path d="M13.5 8a5.5 5.5 0 11-1.4-3.7M13.5 2.5v3h-3" />
+                    </svg>
+                  </button>
                   <div class="nf-rail-arrows" aria-hidden="true">
                     <button id="rail-prev-btn" class="btn btn-icon btn-ghost" type="button" aria-label="Geser kiri">
                       <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 3.5L5.5 8 10 12.5" /></svg>
@@ -914,8 +941,8 @@ export function renderHomePage(opts: {
                   <button id="open-catalog-btn" class="btn btn-ghost" type="button" style="min-height:40px; padding:8px 14px; font-size:13px;">Lihat Semua</button>
                 </div>
               </div>
-              <div id="catalog-rail" class="nf-rail" role="list" aria-label="Daftar film Google Drive"></div>
-              <p id="catalog-empty" class="nf-row-empty" style="display:none;"></p>
+              <div id="catalog-rail" class="nf-rail" role="list" aria-label="Daftar film"></div>
+              <div id="catalog-empty" class="nf-row-empty" style="display:none;"></div>
             </section>`
           : `<section class="nf-connect-banner js-section">
               <div>
@@ -929,7 +956,9 @@ export function renderHomePage(opts: {
       ${DRIVE_MODAL_HTML}
 
       <script>
-        const HAS_GOOGLE = ${Boolean(opts.googleUser)};
+        const HAS_GOOGLE = ${hasCatalog};
+        const SHARED_DRIVE = ${isShared};
+        const DRIVE_LABEL = ${safeJson(driveLabel)};
         const reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
         const headerEl = document.querySelector(".app-header");
         const form = document.getElementById("create-form");
@@ -965,9 +994,20 @@ export function renderHomePage(opts: {
         const catalogRail = document.getElementById("catalog-rail");
         const catalogCountEl = document.getElementById("catalog-count");
         const catalogEmptyEl = document.getElementById("catalog-empty");
+        const catalogQuickForm = document.getElementById("catalog-quick-form");
+        const catalogQuickInput = document.getElementById("catalog-quick-search");
+        const catalogQuickClear = document.getElementById("catalog-quick-clear");
+        const catalogRefreshBtn = document.getElementById("catalog-refresh-btn");
+        const catalogRefreshIcon = document.getElementById("catalog-refresh-icon");
         const openCatalogBtn = document.getElementById("open-catalog-btn");
         const railPrevBtn = document.getElementById("rail-prev-btn");
         const railNextBtn = document.getElementById("rail-next-btn");
+
+        if (SHARED_DRIVE) {
+          const modalTitleEl = document.getElementById("drive-modal-title");
+          if (modalTitleEl) modalTitleEl.textContent = "Katalog Film Watch-Out";
+          if (searchInput) searchInput.placeholder = "Cari judul film di katalog...";
+        }
 
         let selectedVideo = null;
         let cachedInitialFiles = null;
@@ -1213,6 +1253,79 @@ export function renderHomePage(opts: {
           );
         }
 
+        function spinIcon(el) {
+          if (!el || !window.gsap || reducedMotion) return;
+          window.gsap.fromTo(
+            el,
+            { rotation: 0 },
+            { rotation: 360, duration: 0.56, ease: "power2.out", overwrite: "auto", clearProps: "transform" },
+          );
+        }
+
+        function setCatalogMessage(msg, withRetry = false) {
+          if (!catalogEmptyEl) return;
+          catalogEmptyEl.textContent = "";
+          const span = document.createElement("span");
+          span.textContent = msg;
+          catalogEmptyEl.appendChild(span);
+          if (withRetry) {
+            const retryBtn = document.createElement("button");
+            retryBtn.type = "button";
+            retryBtn.className = "btn btn-ghost";
+            retryBtn.style.cssText = "min-height:36px; padding:6px 12px; font-size:12px; margin-left:10px;";
+            retryBtn.textContent = "Muat Ulang";
+            retryBtn.addEventListener("click", () => {
+              cachedInitialFiles = null;
+              loadHomeCatalog();
+            });
+            catalogEmptyEl.appendChild(retryBtn);
+          }
+          catalogEmptyEl.style.display = "flex";
+          catalogEmptyEl.style.alignItems = "center";
+          catalogEmptyEl.style.justifyContent = "space-between";
+          catalogEmptyEl.style.flexWrap = "wrap";
+          catalogEmptyEl.style.gap = "8px";
+        }
+
+        function renderFilteredShelf(queryText) {
+          if (!catalogRail || !Array.isArray(cachedInitialFiles)) return;
+          const q = (queryText || "").trim().toLowerCase();
+          const filtered = q
+            ? cachedInitialFiles.filter((v) => cleanTitle(v.name).toLowerCase().includes(q) || String(v.name || "").toLowerCase().includes(q))
+            : cachedInitialFiles;
+          catalogRail.textContent = "";
+          if (catalogCountEl) {
+            catalogCountEl.textContent = q
+              ? filtered.length + " / " + cachedInitialFiles.length + " film"
+              : cachedInitialFiles.length ? cachedInitialFiles.length + " film" : "";
+          }
+          if (!filtered.length) {
+            setCatalogMessage(
+              q
+                ? 'Tidak ada judul cocok untuk "' + queryText.trim() + '". Tekan Enter untuk mencari di seluruh Drive.'
+                : SHARED_DRIVE
+                ? "Belum ada video di katalog Drive admin (" + DRIVE_LABEL + "). Pastikan folder film sudah dibagikan ke Service Account."
+                : "Belum ada file video di Google Drive Anda. Unggah video ke Drive atau tempel link manual.",
+              !q,
+            );
+            return;
+          }
+          if (catalogEmptyEl) catalogEmptyEl.style.display = "none";
+          const cards = filtered.map((v) => {
+            const card = renderShelfCard(v);
+            if (selectedVideo && selectedVideo.id === v.id) card.classList.add("is-selected");
+            catalogRail.appendChild(card);
+            return card;
+          });
+          if (cards.length && window.gsap && !reducedMotion) {
+            window.gsap.fromTo(
+              cards,
+              { y: 12, scale: 0.98, autoAlpha: 0 },
+              { y: 0, scale: 1, autoAlpha: 1, duration: 0.32, stagger: 0.025, ease: "power2.out", overwrite: "auto", clearProps: "transform" },
+            );
+          }
+        }
+
         async function loadDriveVideos(append = false) {
           if (!append && !activeQuery && cachedInitialFiles && cachedInitialFiles.length) {
             driveGrid.textContent = "";
@@ -1227,14 +1340,14 @@ export function renderHomePage(opts: {
             nextPageToken = null;
             showLoadingSkeletons();
           }
-          driveStatus.textContent = "Memuat video dari Google Drive...";
+          driveStatus.textContent = SHARED_DRIVE ? "Memuat katalog film..." : "Memuat video dari Google Drive...";
           moreBtn.style.display = "none";
           try {
             const params = new URLSearchParams();
             if (activeQuery) params.set("q", activeQuery);
             if (append && nextPageToken) params.set("pageToken", nextPageToken);
             const res = await fetch("/api/drive/videos?" + params.toString());
-            if (res.status === 401) {
+            if (res.status === 401 && !SHARED_DRIVE) {
               location.href = "/auth/google?next=picker";
               return;
             }
@@ -1250,6 +1363,8 @@ export function renderHomePage(opts: {
             moreBtn.style.display = nextPageToken ? "inline-flex" : "none";
             driveStatus.textContent = driveGrid.children.length
               ? driveGrid.children.length + " film tersedia"
+              : SHARED_DRIVE
+              ? "Tidak ada video yang cocok di katalog " + DRIVE_LABEL + "."
               : "Tidak ada video yang cocok di Google Drive Anda.";
             animateCards(added);
           } catch (err) {
@@ -1311,8 +1426,12 @@ export function renderHomePage(opts: {
           return card;
         }
 
-        async function loadHomeCatalog() {
+        async function loadHomeCatalog(force = false) {
           if (!HAS_GOOGLE || !catalogRail) return;
+          if (force) {
+            cachedInitialFiles = null;
+            spinIcon(catalogRefreshIcon);
+          }
           catalogRail.textContent = "";
           for (let i = 0; i < 5; i++) {
             const sk = document.createElement("div");
@@ -1321,12 +1440,9 @@ export function renderHomePage(opts: {
           }
           try {
             const res = await fetch("/api/drive/videos");
-            if (res.status === 401) {
+            if (res.status === 401 && !SHARED_DRIVE) {
               catalogRail.textContent = "";
-              if (catalogEmptyEl) {
-                catalogEmptyEl.textContent = "Sesi Google Drive kedaluwarsa. Klik Pilih Film Drive untuk menghubungkan ulang.";
-                catalogEmptyEl.style.display = "block";
-              }
+              setCatalogMessage("Sesi Google Drive kedaluwarsa. Klik Pilih Film Drive untuk menghubungkan ulang.", false);
               return;
             }
             const data = await res.json();
@@ -1337,13 +1453,20 @@ export function renderHomePage(opts: {
             catalogRail.textContent = "";
             if (catalogCountEl) catalogCountEl.textContent = files.length ? files.length + " film" : "";
             if (!files.length) {
-              if (catalogEmptyEl) {
-                catalogEmptyEl.textContent = "Belum ada file video di Google Drive Anda. Unggah video ke Drive atau tempel link manual.";
-                catalogEmptyEl.style.display = "block";
-              }
+              setCatalogMessage(
+                SHARED_DRIVE
+                  ? "Belum ada video di katalog Drive admin (" + DRIVE_LABEL + "). Pastikan folder film sudah dibagikan ke Service Account."
+                  : "Belum ada file video di Google Drive Anda. Unggah video ke Drive atau tempel link manual.",
+                true,
+              );
               return;
             }
             if (catalogEmptyEl) catalogEmptyEl.style.display = "none";
+            const activeQuick = catalogQuickInput ? catalogQuickInput.value : "";
+            if (activeQuick.trim()) {
+              renderFilteredShelf(activeQuick);
+              return;
+            }
             const cards = files.map((v) => {
               const card = renderShelfCard(v);
               catalogRail.appendChild(card);
@@ -1358,18 +1481,20 @@ export function renderHomePage(opts: {
             animateCards(cards);
           } catch (err) {
             catalogRail.textContent = "";
-            if (catalogEmptyEl) {
-              catalogEmptyEl.textContent = "Gagal memuat katalog Drive: " + err.message;
-              catalogEmptyEl.style.display = "block";
-            }
+            setCatalogMessage("Gagal memuat katalog Drive: " + err.message, true);
           }
         }
 
-        function openDrivePicker() {
-          if (!HAS_GOOGLE) {
+        function openDrivePicker(initialQuery = "") {
+          if (!HAS_GOOGLE && !SHARED_DRIVE) {
             if (window.__woShowLoader) window.__woShowLoader("Menghubungkan Google Drive...");
             location.href = "/auth/google?next=picker";
             return;
+          }
+          if (typeof initialQuery === "string" && initialQuery.trim()) {
+            activeQuery = initialQuery.trim();
+            searchInput.value = activeQuery;
+            syncClearSearchBtn();
           }
           openModalAnimated();
           loadDriveVideos(false);
@@ -1380,9 +1505,33 @@ export function renderHomePage(opts: {
           searchClearBtn.style.display = searchInput.value.trim() ? "inline-flex" : "none";
         }
 
-        pickBtn.addEventListener("click", openDrivePicker);
-        if (headerSearchBtn) headerSearchBtn.addEventListener("click", openDrivePicker);
-        if (openCatalogBtn) openCatalogBtn.addEventListener("click", openDrivePicker);
+        pickBtn.addEventListener("click", () => openDrivePicker(""));
+        if (headerSearchBtn) headerSearchBtn.addEventListener("click", () => openDrivePicker(""));
+        if (openCatalogBtn) openCatalogBtn.addEventListener("click", () => openDrivePicker(""));
+        if (catalogRefreshBtn) catalogRefreshBtn.addEventListener("click", () => loadHomeCatalog(true));
+        if (catalogQuickInput) {
+          catalogQuickInput.addEventListener("input", () => {
+            if (catalogQuickClear) {
+              catalogQuickClear.style.display = catalogQuickInput.value.trim() ? "inline-flex" : "none";
+            }
+            renderFilteredShelf(catalogQuickInput.value);
+          });
+        }
+        if (catalogQuickClear && catalogQuickInput) {
+          catalogQuickClear.addEventListener("click", () => {
+            catalogQuickInput.value = "";
+            catalogQuickClear.style.display = "none";
+            renderFilteredShelf("");
+            catalogQuickInput.focus();
+          });
+        }
+        if (catalogQuickForm && catalogQuickInput) {
+          catalogQuickForm.addEventListener("submit", (e) => {
+            e.preventDefault();
+            const q = catalogQuickInput.value.trim();
+            if (q) openDrivePicker(q);
+          });
+        }
         toggleLinkBtn.addEventListener("click", () => setManualPanelOpen(manualPanel.hidden));
         if (closeManualBtn) closeManualBtn.addEventListener("click", () => setManualPanelOpen(false));
 
@@ -1535,6 +1684,7 @@ export function renderHomePage(opts: {
         });
 
         refreshRoomsBtn.addEventListener("click", () => {
+          spinIcon(refreshRoomsBtn.querySelector("svg"));
           lastRoomsSig = "";
           loadActiveRooms();
         });
@@ -1682,7 +1832,83 @@ export function renderHomePage(opts: {
       font-weight: 700;
       color: #E6E7EE;
       letter-spacing: 0.02em;
+      flex-wrap: wrap;
     }
+    .nf-drive-pill.is-shared {
+      padding: 4px 10px 4px 9px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid rgba(255, 255, 255, 0.13);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+    }
+    .nf-drive-account {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      padding-left: 6px;
+      border-left: 1px solid rgba(255, 255, 255, 0.16);
+    }
+    .nf-catalog-head {
+      flex-wrap: wrap;
+    }
+    .nf-catalog-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      max-width: 100%;
+    }
+    .nf-quick-search {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      flex: 1 1 160px;
+      min-width: 140px;
+      max-width: 240px;
+    }
+    .nf-quick-search-icon {
+      position: absolute;
+      left: 11px;
+      color: var(--muted);
+      pointer-events: none;
+    }
+    .nf-quick-input {
+      width: 100%;
+      min-height: 40px;
+      padding: 7px 32px 7px 32px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(20, 20, 28, 0.85);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 13.5px;
+      transition: border-color 200ms var(--ease), background-color 200ms var(--ease), box-shadow 200ms var(--ease);
+    }
+    .nf-quick-input::placeholder { color: #8A8E9E; }
+    .nf-quick-input:hover { border-color: rgba(255, 255, 255, 0.28); }
+    .nf-quick-input:focus {
+      outline: none;
+      border-color: var(--primary);
+      background: rgba(24, 24, 34, 0.96);
+      box-shadow: 0 0 0 3px rgba(229, 9, 20, 0.22);
+    }
+    .nf-quick-clear {
+      position: absolute;
+      right: 5px;
+      width: 28px;
+      height: 28px;
+      border: 0;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.1);
+      color: var(--text);
+      font-size: 15px;
+      font-weight: 700;
+      display: none;
+      align-items: center;
+      justify-content: center;
+    }
+    .nf-quick-clear:hover { background: rgba(255, 255, 255, 0.22); }
     .nf-dot {
       width: 8px;
       height: 8px;
@@ -2070,6 +2296,8 @@ export function renderRoomPage(opts: {
   inviteUrl: string | null;
   isCreator: boolean;
   hasGoogle?: boolean;
+  sharedDriveMode?: boolean;
+  driveLabel?: string;
   defaultName?: string | null;
   streamUrl?: string | null;
   useVideoProxy?: boolean;
@@ -2081,6 +2309,8 @@ export function renderRoomPage(opts: {
     inviteUrl: opts.inviteUrl,
     isCreator: opts.isCreator,
     hasGoogle: Boolean(opts.hasGoogle),
+    sharedDriveMode: Boolean(opts.sharedDriveMode),
+    driveLabel: opts.driveLabel ?? null,
     defaultName: opts.defaultName ?? null,
     useVideoProxy: Boolean(opts.useVideoProxy),
     streamUrl: opts.streamUrl ?? null,
@@ -4340,6 +4570,12 @@ export function renderRoomPage(opts: {
       return card;
     }
 
+    if (CFG.sharedDriveMode) {
+      const roomDriveTitle = document.getElementById("drive-modal-title");
+      if (roomDriveTitle) roomDriveTitle.textContent = "Katalog Film Watch-Out";
+      if (driveSearchInput) driveSearchInput.placeholder = "Cari judul film di katalog...";
+    }
+
     async function loadRoomDriveVideos(append = false) {
       if (!append) {
         driveNextPage = null;
@@ -4350,7 +4586,7 @@ export function renderRoomPage(opts: {
           driveGrid.appendChild(skel);
         }
       }
-      driveStatus.textContent = "Memuat video dari Google Drive...";
+      driveStatus.textContent = CFG.sharedDriveMode ? "Memuat katalog film..." : "Memuat video dari Google Drive...";
       driveMoreBtn.style.display = "none";
       try {
         const params = new URLSearchParams();
@@ -4365,6 +4601,8 @@ export function renderRoomPage(opts: {
         driveMoreBtn.style.display = driveNextPage ? "inline-flex" : "none";
         driveStatus.textContent = driveGrid.children.length
           ? "Ketuk film untuk masuk ke queue:"
+          : CFG.sharedDriveMode
+          ? "Belum ada video di katalog film admin."
           : "Tidak ada video di Google Drive Anda.";
         if (added.length && window.gsap && !reducedMotion) {
           window.gsap.fromTo(
