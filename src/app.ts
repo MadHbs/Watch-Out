@@ -334,14 +334,15 @@ export function createAppHandler(deps: AppDeps): (req: Request) => Promise<Respo
           : "Sesi Google kedaluwarsa. Silakan login ulang.";
         return Response.json({ error: msg }, { status: deps.sessions.hasServiceAccount() ? 502 : 401 });
       }
+      const includeTotal = !pageToken;
       try {
-        return Response.json(await listDriveVideos(token, { q, pageToken, folderId }, fetchFn));
+        return Response.json(await listDriveVideos(token, { q, pageToken, folderId, includeTotal }, fetchFn));
       } catch (err) {
         if (err instanceof DriveApiError && err.status === 401) {
           token = await deps.sessions.getValidAccessToken(session, true, fetchFn);
           if (token) {
             try {
-              return Response.json(await listDriveVideos(token, { q, pageToken, folderId }, fetchFn));
+              return Response.json(await listDriveVideos(token, { q, pageToken, folderId, includeTotal }, fetchFn));
             } catch (retryErr) {
               const msg = retryErr instanceof Error ? retryErr.message : "Gagal memuat Drive.";
               return Response.json({ error: msg }, { status: 400 });

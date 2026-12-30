@@ -930,19 +930,15 @@ export function renderHomePage(opts: {
                       <path d="M13.5 8a5.5 5.5 0 11-1.4-3.7M13.5 2.5v3h-3" />
                     </svg>
                   </button>
-                  <div class="nf-rail-arrows" aria-hidden="true">
-                    <button id="rail-prev-btn" class="btn btn-icon btn-ghost" type="button" aria-label="Geser kiri">
-                      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 3.5L5.5 8 10 12.5" /></svg>
-                    </button>
-                    <button id="rail-next-btn" class="btn btn-icon btn-ghost" type="button" aria-label="Geser kanan">
-                      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3.5L10.5 8 6 12.5" /></svg>
-                    </button>
-                  </div>
-                  <button id="open-catalog-btn" class="btn btn-ghost" type="button" style="min-height:40px; padding:8px 14px; font-size:13px;">Lihat Semua</button>
+                  <button id="open-catalog-btn" class="btn btn-ghost" type="button" style="min-height:40px; padding:8px 14px; font-size:13px;">Cari Drive</button>
                 </div>
               </div>
               <div id="catalog-rail" class="nf-rail" role="list" aria-label="Daftar film"></div>
               <div id="catalog-empty" class="nf-row-empty" style="display:none;"></div>
+              <div id="catalog-more-wrap" class="nf-more-wrap" style="display:none;">
+                <button id="catalog-more-btn" class="btn btn-ghost" type="button">Muat Lebih Banyak</button>
+              </div>
+              <div id="catalog-sentinel" aria-hidden="true" style="height:1px;"></div>
             </section>`
           : `<section class="nf-connect-banner js-section">
               <div>
@@ -999,9 +995,11 @@ export function renderHomePage(opts: {
         const catalogQuickClear = document.getElementById("catalog-quick-clear");
         const catalogRefreshBtn = document.getElementById("catalog-refresh-btn");
         const catalogRefreshIcon = document.getElementById("catalog-refresh-icon");
+        const catalogMoreWrap = document.getElementById("catalog-more-wrap");
+        const catalogMoreBtn = document.getElementById("catalog-more-btn");
+        const catalogSentinel = document.getElementById("catalog-sentinel");
         const openCatalogBtn = document.getElementById("open-catalog-btn");
-        const railPrevBtn = document.getElementById("rail-prev-btn");
-        const railNextBtn = document.getElementById("rail-next-btn");
+        let isLoadingMoreHome = false;
 
         if (SHARED_DRIVE) {
           const modalTitleEl = document.getElementById("drive-modal-title");
@@ -1012,6 +1010,7 @@ export function renderHomePage(opts: {
         let selectedVideo = null;
         let cachedInitialFiles = null;
         let cachedInitialNextToken = null;
+        let catalogTotalCount = null;
         let nextPageToken = null;
         let activeQuery = "";
         let lastRoomsSig = "";
@@ -1295,9 +1294,10 @@ export function renderHomePage(opts: {
             : cachedInitialFiles;
           catalogRail.textContent = "";
           if (catalogCountEl) {
+            const total = typeof catalogTotalCount === "number" ? catalogTotalCount : cachedInitialFiles.length;
             catalogCountEl.textContent = q
-              ? filtered.length + " / " + cachedInitialFiles.length + " film"
-              : cachedInitialFiles.length ? cachedInitialFiles.length + " film" : "";
+              ? filtered.length + " / " + total + " film"
+              : total ? total + " film" : "";
           }
           if (!filtered.length) {
             setCatalogMessage(
@@ -1332,7 +1332,8 @@ export function renderHomePage(opts: {
             const cards = cachedInitialFiles.map((v) => renderVideoCard(v));
             nextPageToken = cachedInitialNextToken;
             moreBtn.style.display = nextPageToken ? "inline-flex" : "none";
-            driveStatus.textContent = cards.length + " film tersedia";
+            const modalTotal = typeof catalogTotalCount === "number" ? catalogTotalCount : cards.length;
+            driveStatus.textContent = modalTotal + " film tersedia";
             animateCards(cards);
             return;
           }
@@ -1359,10 +1360,16 @@ export function renderHomePage(opts: {
             if (!append && !activeQuery) {
               cachedInitialFiles = data.files || [];
               cachedInitialNextToken = nextPageToken;
+              if (typeof data.totalCount === "number") catalogTotalCount = data.totalCount;
             }
             moreBtn.style.display = nextPageToken ? "inline-flex" : "none";
+            const modalTotal = !activeQuery && typeof catalogTotalCount === "number"
+              ? catalogTotalCount
+              : typeof data.totalCount === "number"
+              ? data.totalCount
+              : driveGrid.children.length;
             driveStatus.textContent = driveGrid.children.length
-              ? driveGrid.children.length + " film tersedia"
+              ? modalTotal + " film tersedia"
               : SHARED_DRIVE
               ? "Tidak ada video yang cocok di katalog " + DRIVE_LABEL + "."
               : "Tidak ada video yang cocok di Google Drive Anda.";
@@ -1426,33 +1433,87 @@ export function renderHomePage(opts: {
           return card;
         }
 
-        async function loadHomeCatalog(force = false) {
-          if (!HAS_GOOGLE || !catalogRail) return;
-          if (force) {
-            cachedInitialFiles = null;
-            spinIcon(catalogRefreshIcon);
+        function maybeLoadMoreIfVisible() {
+          if (!catalogSentinel || !cachedInitialNextToken || isLoadingMoreHome) return;
+          const hasFilter = Boolean(catalogQuickInput && catalogQuickInput.value.trim());
+          if (hasFilter) return;
+          if (catalogSentinel.getBoundingClientRect().top <= window.innerHeight + 260) {
+            loadHomeCatalog({ append: true });
           }
-          catalogRail.textContent = "";
-          for (let i = 0; i < 5; i++) {
-            const sk = document.createElement("div");
-            sk.className = "nf-card-skeleton";
-            catalogRail.appendChild(sk);
+        }
+
+        function syncHomeMoreButton() {
+          if (!catalogMoreWrap || !catalogMoreBtn) return;
+          const hasFilter = Boolean(catalogQuickInput && catalogQuickInput.value.trim());
+          const show = Boolean(cachedInitialNextToken && !hasFilter);
+          catalogMoreWrap.style.display = show ? "flex" : "none";
+          catalogMoreBtn.disabled = isLoadingMoreHome;
+          catalogMoreBtn.textContent = isLoadingMoreHome ? "Memuat film..." : "Muat Lebih Banyak";
+          if (show && !isLoadingMoreHome) requestAnimationFrame(maybeLoadMoreIfVisible);
+        }
+
+        async function loadHomeCatalog(opts = {}) {
+          const force = Boolean(opts === true || opts.force);
+          const append = Boolean(typeof opts === "object" && opts.append);
+          if (!HAS_GOOGLE || !catalogRail) return;
+          if (append) {
+            if (!cachedInitialNextToken || isLoadingMoreHome) return;
+            isLoadingMoreHome = true;
+            syncHomeMoreButton();
+          } else {
+            if (force) {
+              cachedInitialFiles = null;
+              cachedInitialNextToken = null;
+              catalogTotalCount = null;
+              spinIcon(catalogRefreshIcon);
+            }
+            if (catalogMoreWrap) catalogMoreWrap.style.display = "none";
+            catalogRail.textContent = "";
+            for (let i = 0; i < 6; i++) {
+              const sk = document.createElement("div");
+              sk.className = "nf-card-skeleton";
+              catalogRail.appendChild(sk);
+            }
           }
           try {
-            const res = await fetch("/api/drive/videos");
+            const params = new URLSearchParams();
+            if (append && cachedInitialNextToken) params.set("pageToken", cachedInitialNextToken);
+            const qStr = params.toString();
+            const res = await fetch("/api/drive/videos" + (qStr ? "?" + qStr : ""));
             if (res.status === 401 && !SHARED_DRIVE) {
-              catalogRail.textContent = "";
-              setCatalogMessage("Sesi Google Drive kedaluwarsa. Klik Pilih Film Drive untuk menghubungkan ulang.", false);
+              if (!append) {
+                catalogRail.textContent = "";
+                setCatalogMessage("Sesi Google Drive kedaluwarsa. Klik Pilih Film Drive untuk menghubungkan ulang.", false);
+              }
               return;
             }
             const data = await res.json();
             if (!res.ok) throw new Error(data.error || "Gagal memuat katalog.");
-            const files = Array.isArray(data.files) ? data.files : [];
-            cachedInitialFiles = files;
+            const incoming = Array.isArray(data.files) ? data.files : [];
             cachedInitialNextToken = data.nextPageToken || null;
+
+            if (append) {
+              const existingIds = new Set((cachedInitialFiles || []).map((f) => f.id));
+              const fresh = incoming.filter((f) => !existingIds.has(f.id));
+              cachedInitialFiles = (cachedInitialFiles || []).concat(fresh);
+              if (typeof catalogTotalCount !== "number" || (!cachedInitialNextToken && cachedInitialFiles.length !== catalogTotalCount)) {
+                catalogTotalCount = cachedInitialFiles.length;
+              }
+              if (catalogCountEl) catalogCountEl.textContent = catalogTotalCount ? catalogTotalCount + " film" : "";
+              const addedCards = fresh.map((v) => {
+                const card = renderShelfCard(v);
+                catalogRail.appendChild(card);
+                return card;
+              });
+              animateCards(addedCards);
+              return;
+            }
+
+            cachedInitialFiles = incoming;
+            catalogTotalCount = typeof data.totalCount === "number" ? data.totalCount : incoming.length;
             catalogRail.textContent = "";
-            if (catalogCountEl) catalogCountEl.textContent = files.length ? files.length + " film" : "";
-            if (!files.length) {
+            if (catalogCountEl) catalogCountEl.textContent = catalogTotalCount ? catalogTotalCount + " film" : "";
+            if (!incoming.length) {
               setCatalogMessage(
                 SHARED_DRIVE
                   ? "Belum ada video di katalog Drive admin (" + DRIVE_LABEL + "). Pastikan folder film sudah dibagikan ke Service Account."
@@ -1467,21 +1528,26 @@ export function renderHomePage(opts: {
               renderFilteredShelf(activeQuick);
               return;
             }
-            const cards = files.map((v) => {
+            const cards = incoming.map((v) => {
               const card = renderShelfCard(v);
               catalogRail.appendChild(card);
               return card;
             });
-            if (!selectedVideo && files.length > 0) {
-              selectVideo(files[0], { silent: true });
+            if (!selectedVideo && incoming.length > 0) {
+              selectVideo(incoming[0], { silent: true });
               if (window.gsap && !reducedMotion && spotBg.style.display === "block") {
                 window.gsap.fromTo(spotBg, { scale: 1.06, opacity: 0 }, { scale: 1, opacity: 0.72, duration: 0.9, ease: "power2.out" });
               }
             }
             animateCards(cards);
           } catch (err) {
-            catalogRail.textContent = "";
-            setCatalogMessage("Gagal memuat katalog Drive: " + err.message, true);
+            if (!append) {
+              catalogRail.textContent = "";
+              setCatalogMessage("Gagal memuat katalog Drive: " + err.message, true);
+            }
+          } finally {
+            isLoadingMoreHome = false;
+            syncHomeMoreButton();
           }
         }
 
@@ -1515,6 +1581,7 @@ export function renderHomePage(opts: {
               catalogQuickClear.style.display = catalogQuickInput.value.trim() ? "inline-flex" : "none";
             }
             renderFilteredShelf(catalogQuickInput.value);
+            syncHomeMoreButton();
           });
         }
         if (catalogQuickClear && catalogQuickInput) {
@@ -1522,6 +1589,7 @@ export function renderHomePage(opts: {
             catalogQuickInput.value = "";
             catalogQuickClear.style.display = "none";
             renderFilteredShelf("");
+            syncHomeMoreButton();
             catalogQuickInput.focus();
           });
         }
@@ -1532,19 +1600,24 @@ export function renderHomePage(opts: {
             if (q) openDrivePicker(q);
           });
         }
+        if (catalogMoreBtn) {
+          catalogMoreBtn.addEventListener("click", () => loadHomeCatalog({ append: true }));
+        }
+        if (catalogSentinel && "IntersectionObserver" in window) {
+          const io = new IntersectionObserver(
+            (entries) => {
+              const visible = entries.some((e) => e.isIntersecting);
+              const hasFilter = Boolean(catalogQuickInput && catalogQuickInput.value.trim());
+              if (visible && cachedInitialNextToken && !isLoadingMoreHome && !hasFilter) {
+                loadHomeCatalog({ append: true });
+              }
+            },
+            { rootMargin: "260px 0px" },
+          );
+          io.observe(catalogSentinel);
+        }
         toggleLinkBtn.addEventListener("click", () => setManualPanelOpen(manualPanel.hidden));
         if (closeManualBtn) closeManualBtn.addEventListener("click", () => setManualPanelOpen(false));
-
-        if (railPrevBtn && catalogRail) {
-          railPrevBtn.addEventListener("click", () => {
-            catalogRail.scrollBy({ left: -Math.max(280, catalogRail.clientWidth * 0.75), behavior: "smooth" });
-          });
-        }
-        if (railNextBtn && catalogRail) {
-          railNextBtn.addEventListener("click", () => {
-            catalogRail.scrollBy({ left: Math.max(280, catalogRail.clientWidth * 0.75), behavior: "smooth" });
-          });
-        }
 
         closeModalBtn.addEventListener("click", () => closeModal(true));
         modal.addEventListener("click", (e) => { if (e.target === modal) closeModal(true); });
@@ -2084,23 +2157,24 @@ export function renderHomePage(opts: {
       overflow-wrap: anywhere;
     }
 
-    /* Netflix Horizontal Poster Rail */
-    .nf-rail-arrows { display: none; gap: 6px; }
+    /* Vertical Responsive Poster Grid */
     .nf-rail {
       display: grid;
-      grid-auto-flow: column;
-      grid-auto-columns: minmax(196px, 68vw);
-      gap: 12px;
-      overflow-x: auto;
-      overscroll-behavior-x: contain;
-      scroll-snap-type: x proximity;
-      padding: 4px 2px 10px;
-      -webkit-overflow-scrolling: touch;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      padding: 4px 0 8px;
+      min-width: 0;
+      max-width: 100%;
+    }
+    .nf-more-wrap {
+      display: flex;
+      justify-content: center;
+      padding-top: 6px;
     }
     .nf-card {
       position: relative;
-      scroll-snap-align: start;
       width: 100%;
+      min-width: 0;
       padding: 0;
       text-align: left;
       border-radius: var(--radius-sm);
@@ -2219,13 +2293,14 @@ export function renderHomePage(opts: {
     ${MODAL_CSS}
 
     @media (min-width: 640px) {
-      .nf-rail { grid-auto-columns: minmax(225px, 240px); gap: 14px; }
+      .nf-rail { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; }
     }
     @media (min-width: 760px) {
       .nf-billboard-inner { padding: 120px max(28px, env(safe-area-inset-right)) 40px max(28px, env(safe-area-inset-left)); }
       .nf-container { padding: 12px max(28px, env(safe-area-inset-right)) 0 max(28px, env(safe-area-inset-left)); gap: 34px; }
-      .nf-rail-arrows { display: inline-flex; }
-      .nf-rail { grid-auto-columns: minmax(240px, 260px); }
+    }
+    @media (min-width: 1024px) {
+      .nf-rail { grid-template-columns: repeat(auto-fill, minmax(235px, 1fr)); gap: 16px; }
     }
   `;
 

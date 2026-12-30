@@ -149,12 +149,58 @@ async function resolveShortcutVideo(
   };
 }
 
+/** Counts total unique video files (including video shortcuts) matching a Drive query using lightweight pages. */
+async function countDriveVideos(
+  accessToken: string,
+  query: string,
+  fetchFn: typeof fetch,
+): Promise<number | undefined> {
+  const seenIds = new Set<string>();
+  const seenTokens = new Set<string>();
+  let pageToken: string | undefined;
+
+  for (let page = 0; page < 10; page++) {
+    const params = new URLSearchParams({
+      q: query,
+      pageSize: "1000",
+      supportsAllDrives: "true",
+      includeItemsFromAllDrives: "true",
+      fields: "nextPageToken,files(id,name,mimeType,shortcutDetails(targetId,targetMimeType))",
+    });
+    if (pageToken) params.set("pageToken", pageToken);
+
+    const res = await fetchFn(`https://www.googleapis.com/drive/v3/files?${params.toString()}`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }).catch(() => null);
+    if (!res || !res.ok) return seenIds.size > 0 ? seenIds.size : undefined;
+
+    const data = (await res.json()) as { files?: RawDriveVideoItem[]; nextPageToken?: string };
+    for (const item of data.files ?? []) {
+      if (item.mimeType === SHORTCUT_MIME) {
+        const targetId = item.shortcutDetails?.targetId;
+        const targetMime = item.shortcutDetails?.targetMimeType ?? "";
+        if (targetId && (targetMime.startsWith("video/") || VIDEO_EXT_RE.test(item.name ?? ""))) {
+          seenIds.add(targetId);
+        }
+      } else if (item.id) {
+        seenIds.add(item.id);
+      }
+    }
+
+    const next = data.nextPageToken;
+    if (!next || seenTokens.has(next)) break;
+    seenTokens.add(next);
+    pageToken = next;
+  }
+  return seenIds.size;
+}
+
 /** Lists video files and video shortcuts from Google Drive (optionally scoped to a folder). */
 export async function listDriveVideos(
   accessToken: string,
-  opts: { q?: string; pageToken?: string; folderId?: string } = {},
+  opts: { q?: string; pageToken?: string; folderId?: string; includeTotal?: boolean } = {},
   fetchFn: typeof fetch = fetch,
-): Promise<{ files: DriveVideoItem[]; nextPageToken?: string }> {
+): Promise<{ files: DriveVideoItem[]; nextPageToken?: string; totalCount?: number }> {
   const parts = [
     `(mimeType contains 'video/' or mimeType = '${SHORTCUT_MIME}')`,
     "trashed = false",
@@ -187,13 +233,18 @@ export async function listDriveVideos(
 
   const data = (await res.json()) as { files?: RawDriveVideoItem[]; nextPageToken?: string };
   const rawFiles = data.files ?? [];
-  const resolved = await Promise.all(
-    rawFiles.map((item) =>
-      item.mimeType === SHORTCUT_MIME
-        ? resolveShortcutVideo(item, accessToken, fetchFn)
-        : Promise.resolve<DriveVideoItem>(item)
+  const [resolved, countedTotal] = await Promise.all([
+    Promise.all(
+      rawFiles.map((item) =>
+        item.mimeType === SHORTCUT_MIME
+          ? resolveShortcutVideo(item, accessToken, fetchFn)
+          : Promise.resolve<DriveVideoItem>(item)
+      ),
     ),
-  );
+    opts.includeTotal && !opts.pageToken && data.nextPageToken
+      ? countDriveVideos(accessToken, query, fetchFn)
+      : Promise.resolve(undefined),
+  ]);
 
   const seen = new Set<string>();
   const files: DriveVideoItem[] = [];
@@ -202,7 +253,14 @@ export async function listDriveVideos(
     seen.add(item.id);
     files.push(item);
   }
-  return { files, nextPageToken: data.nextPageToken };
+  const totalCount = opts.includeTotal && !opts.pageToken
+    ? (data.nextPageToken ? Math.max(files.length, countedTotal ?? files.length) : files.length)
+    : undefined;
+  return {
+    files,
+    nextPageToken: data.nextPageToken,
+    ...(totalCount !== undefined ? { totalCount } : {}),
+  };
 }
 
 const STREAM_CHUNK_BYTES = 4 * 1024 * 1024;

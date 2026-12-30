@@ -1667,3 +1667,58 @@ Deno.test("Drive shortcuts resolve to target video metadata in listDriveVideos a
   assertEquals(meta.name, "Inception (2010).mp4");
   assertEquals(meta.mimeType, "video/mp4");
 });
+
+Deno.test("listDriveVideos includeTotal returns total Drive video count across pages", async () => {
+  const mockFetch: typeof fetch = (input) => {
+    const url = new URL(String(input));
+    const pageSize = url.searchParams.get("pageSize");
+    const pageToken = url.searchParams.get("pageToken");
+    if (pageSize === "1000") {
+      if (!pageToken) {
+        return Promise.resolve(
+          Response.json({
+            nextPageToken: "c2",
+            files: [
+              { id: "v1", name: "A.mp4", mimeType: "video/mp4" },
+              { id: "v2", name: "B.mp4", mimeType: "video/mp4" },
+              {
+                id: "s1",
+                name: "C.mp4",
+                mimeType: "application/vnd.google-apps.shortcut",
+                shortcutDetails: { targetId: "v3", targetMimeType: "video/mp4" },
+              },
+              {
+                id: "s-folder",
+                name: "Folder",
+                mimeType: "application/vnd.google-apps.shortcut",
+                shortcutDetails: { targetId: "f1", targetMimeType: "application/vnd.google-apps.folder" },
+              },
+            ],
+          }),
+        );
+      }
+      return Promise.resolve(
+        Response.json({
+          files: [
+            { id: "v4", name: "D.mp4", mimeType: "video/mp4" },
+            { id: "v2", name: "B.mp4", mimeType: "video/mp4" }, // duplicate ignored
+          ],
+        }),
+      );
+    }
+    return Promise.resolve(
+      Response.json({
+        nextPageToken: "p2",
+        files: [
+          { id: "v1", name: "A.mp4", mimeType: "video/mp4" },
+          { id: "v2", name: "B.mp4", mimeType: "video/mp4" },
+        ],
+      }),
+    );
+  };
+
+  const res = await listDriveVideos("tok", { includeTotal: true }, mockFetch);
+  assertEquals(res.files.length, 2);
+  assertEquals(res.nextPageToken, "p2");
+  assertEquals(res.totalCount, 4);
+});
