@@ -1,5 +1,11 @@
 const FILE_ID_RE = /^[a-zA-Z0-9_-]{10,120}$/;
 const VIDEO_EXT_RE = /\.(mp4|webm|mkv|mov|m4v|avi)$/i;
+const SHORTCUT_MIME = "application/vnd.google-apps.shortcut";
+
+interface DriveShortcutDetails {
+  targetId?: string;
+  targetMimeType?: string;
+}
 
 export interface DriveFileMeta {
   id: string;
@@ -11,6 +17,10 @@ export interface DriveFileMeta {
 export interface DriveVideoItem extends DriveFileMeta {
   thumbnailLink?: string;
   videoMediaMetadata?: { durationMillis?: string };
+}
+
+interface RawDriveVideoItem extends DriveVideoItem {
+  shortcutDetails?: DriveShortcutDetails;
 }
 
 export class DriveApiError extends Error {
@@ -68,36 +78,87 @@ export function parseDriveFileId(input: string): string | null {
   return null;
 }
 
-/** Verifies access to a Google Drive file and returns its metadata. */
+/** Verifies access to a Google Drive file (following video shortcuts) and returns its metadata. */
 export async function fetchDriveFileMeta(
   fileId: string,
   accessToken: string,
   fetchFn: typeof fetch = fetch,
+  depth = 0,
 ): Promise<DriveFileMeta> {
   const url =
     `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}` +
-    `?fields=id,name,mimeType,size&supportsAllDrives=true`;
+    `?fields=id,name,mimeType,size,shortcutDetails(targetId,targetMimeType)&supportsAllDrives=true`;
   const res = await fetchFn(url, {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
 
   if (!res.ok) await throwDriveApiError(res);
 
-  const meta = (await res.json()) as DriveFileMeta;
+  const meta = (await res.json()) as DriveFileMeta & { shortcutDetails?: DriveShortcutDetails };
+  if (meta.mimeType === SHORTCUT_MIME && meta.shortcutDetails?.targetId && depth < 1) {
+    const target = await fetchDriveFileMeta(meta.shortcutDetails.targetId, accessToken, fetchFn, depth + 1);
+    return {
+      ...target,
+      name: meta.name || target.name,
+    };
+  }
   const isVideo = meta.mimeType?.startsWith("video/") || VIDEO_EXT_RE.test(meta.name ?? "");
   if (!isVideo) {
     throw new Error(`File "${meta.name}" bukan file video (${meta.mimeType}).`);
   }
-  return meta;
+  return {
+    id: meta.id,
+    name: meta.name,
+    mimeType: meta.mimeType,
+    ...(meta.size !== undefined ? { size: meta.size } : {}),
+  };
 }
 
-/** Lists video files from Google Drive (optionally scoped to a folder) with thumbnails and metadata. */
+/** Hydrates metadata (thumbnail, duration, size) for a video shortcut's underlying target file. */
+async function resolveShortcutVideo(
+  item: RawDriveVideoItem,
+  accessToken: string,
+  fetchFn: typeof fetch,
+): Promise<DriveVideoItem | null> {
+  const targetId = item.shortcutDetails?.targetId;
+  const targetMime = item.shortcutDetails?.targetMimeType ?? "";
+  if (!targetId) return null;
+  if (!targetMime.startsWith("video/") && !VIDEO_EXT_RE.test(item.name ?? "")) return null;
+
+  const url =
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(targetId)}` +
+    `?fields=id,name,mimeType,size,thumbnailLink,videoMediaMetadata(durationMillis)&supportsAllDrives=true`;
+  const res = await fetchFn(url, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  }).catch(() => null);
+  if (!res || !res.ok) return null;
+
+  const target = (await res.json()) as DriveVideoItem;
+  const isVideo = target.mimeType?.startsWith("video/") ||
+    VIDEO_EXT_RE.test(target.name ?? "") ||
+    VIDEO_EXT_RE.test(item.name ?? "");
+  if (!isVideo) return null;
+
+  return {
+    id: target.id,
+    name: item.name || target.name,
+    mimeType: target.mimeType,
+    size: target.size,
+    thumbnailLink: target.thumbnailLink,
+    videoMediaMetadata: target.videoMediaMetadata,
+  };
+}
+
+/** Lists video files and video shortcuts from Google Drive (optionally scoped to a folder). */
 export async function listDriveVideos(
   accessToken: string,
   opts: { q?: string; pageToken?: string; folderId?: string } = {},
   fetchFn: typeof fetch = fetch,
 ): Promise<{ files: DriveVideoItem[]; nextPageToken?: string }> {
-  const parts = ["mimeType contains 'video/'", "trashed = false"];
+  const parts = [
+    `(mimeType contains 'video/' or mimeType = '${SHORTCUT_MIME}')`,
+    "trashed = false",
+  ];
   const folderId = opts.folderId?.trim().replace(/\\/g, "\\\\").replace(/'/g, "\\'");
   if (folderId) {
     parts.push(`'${folderId}' in parents`);
@@ -114,7 +175,8 @@ export async function listDriveVideos(
     orderBy: "modifiedTime desc",
     supportsAllDrives: "true",
     includeItemsFromAllDrives: "true",
-    fields: "nextPageToken,files(id,name,mimeType,size,thumbnailLink,videoMediaMetadata(durationMillis))",
+    fields:
+      "nextPageToken,files(id,name,mimeType,size,thumbnailLink,videoMediaMetadata(durationMillis),shortcutDetails(targetId,targetMimeType))",
   });
   if (opts.pageToken) params.set("pageToken", opts.pageToken);
 
@@ -123,8 +185,24 @@ export async function listDriveVideos(
   });
   if (!res.ok) await throwDriveApiError(res);
 
-  const data = (await res.json()) as { files?: DriveVideoItem[]; nextPageToken?: string };
-  return { files: data.files ?? [], nextPageToken: data.nextPageToken };
+  const data = (await res.json()) as { files?: RawDriveVideoItem[]; nextPageToken?: string };
+  const rawFiles = data.files ?? [];
+  const resolved = await Promise.all(
+    rawFiles.map((item) =>
+      item.mimeType === SHORTCUT_MIME
+        ? resolveShortcutVideo(item, accessToken, fetchFn)
+        : Promise.resolve<DriveVideoItem>(item)
+    ),
+  );
+
+  const seen = new Set<string>();
+  const files: DriveVideoItem[] = [];
+  for (const item of resolved) {
+    if (!item || seen.has(item.id)) continue;
+    seen.add(item.id);
+    files.push(item);
+  }
+  return { files, nextPageToken: data.nextPageToken };
 }
 
 const STREAM_CHUNK_BYTES = 4 * 1024 * 1024;

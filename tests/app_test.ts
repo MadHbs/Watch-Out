@@ -1585,3 +1585,85 @@ Deno.test("Service Account mode serves admin Drive catalog without user Google O
   );
   assertEquals(jihanDelete.status, 200);
 });
+
+Deno.test("Drive shortcuts resolve to target video metadata in listDriveVideos and fetchDriveFileMeta", async () => {
+  const mockFetch: typeof fetch = (input) => {
+    const url = String(input);
+    if (url.includes("googleapis.com/drive/v3/files?")) {
+      return Promise.resolve(
+        Response.json({
+          files: [
+            {
+              id: "1ShortcutPublicVideoId",
+              name: "Inception (2010).mp4",
+              mimeType: "application/vnd.google-apps.shortcut",
+              shortcutDetails: {
+                targetId: "1TargetPublicVideoId",
+                targetMimeType: "video/mp4",
+              },
+            },
+            {
+              id: "1ShortcutPrivateVideoId",
+              name: "Private.mp4",
+              mimeType: "application/vnd.google-apps.shortcut",
+              shortcutDetails: {
+                targetId: "1TargetPrivateVideoId",
+                targetMimeType: "video/mp4",
+              },
+            },
+            {
+              id: "1ShortcutFolderId",
+              name: "Subfolder",
+              mimeType: "application/vnd.google-apps.shortcut",
+              shortcutDetails: {
+                targetId: "1TargetFolderId",
+                targetMimeType: "application/vnd.google-apps.folder",
+              },
+            },
+          ],
+        }),
+      );
+    }
+    if (url.includes("files/1ShortcutPublicVideoId")) {
+      return Promise.resolve(
+        Response.json({
+          id: "1ShortcutPublicVideoId",
+          name: "Inception (2010).mp4",
+          mimeType: "application/vnd.google-apps.shortcut",
+          shortcutDetails: {
+            targetId: "1TargetPublicVideoId",
+            targetMimeType: "video/mp4",
+          },
+        }),
+      );
+    }
+    if (url.includes("files/1TargetPublicVideoId")) {
+      return Promise.resolve(
+        Response.json({
+          id: "1TargetPublicVideoId",
+          name: "raw_upload_001.mp4",
+          mimeType: "video/mp4",
+          size: "1800000000",
+          thumbnailLink: "https://lh3.googleusercontent.com/inception-thumb",
+          videoMediaMetadata: { durationMillis: "8880000" },
+        }),
+      );
+    }
+    if (url.includes("files/1TargetPrivateVideoId")) {
+      return Promise.resolve(Response.json({ error: { message: "Forbidden" } }, { status: 403 }));
+    }
+    return Promise.resolve(new Response("not found", { status: 404 }));
+  };
+
+  const listed = await listDriveVideos("tok", {}, mockFetch);
+  assertEquals(listed.files.length, 1);
+  assertEquals(listed.files[0].id, "1TargetPublicVideoId");
+  assertEquals(listed.files[0].name, "Inception (2010).mp4");
+  assertEquals(listed.files[0].size, "1800000000");
+  assertEquals(listed.files[0].thumbnailLink, "https://lh3.googleusercontent.com/inception-thumb");
+
+  const meta = await fetchDriveFileMeta("1ShortcutPublicVideoId", "tok", mockFetch);
+  assertEquals(meta.id, "1TargetPublicVideoId");
+  assertEquals(meta.name, "Inception (2010).mp4");
+  assertEquals(meta.mimeType, "video/mp4");
+});
