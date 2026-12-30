@@ -15,7 +15,14 @@ import {
   type SqlStorageLike,
   WatchRoomCore,
 } from "../src/cf_store.ts";
-import { buildBoundedRange, fetchDriveFileMeta, listDriveVideos, parseDriveFileId } from "../src/drive.ts";
+import {
+  buildBoundedRange,
+  fetchDriveFileMeta,
+  getDriveSeriesDetail,
+  listDriveSeries,
+  listDriveVideos,
+  parseDriveFileId,
+} from "../src/drive.ts";
 import { RoomStore } from "../src/rooms.ts";
 import { createHandler, resolveRedisConfig } from "../src/server.ts";
 
@@ -1721,4 +1728,113 @@ Deno.test("listDriveVideos includeTotal returns total Drive video count across p
   assertEquals(res.files.length, 2);
   assertEquals(res.nextPageToken, "p2");
   assertEquals(res.totalCount, 4);
+});
+
+Deno.test("Drive series folders group into Series -> Seasons -> Episodes with natural sorting", async () => {
+  const mockFetch: typeof fetch = (input) => {
+    const url = new URL(String(input));
+    const q = url.searchParams.get("q") ?? "";
+    if (q.includes("mimeType contains 'image/'")) {
+      return Promise.resolve(
+        Response.json({
+          files: [{ parents: ["1SeriesBreakingBad"], thumbnailLink: "https://lh3.googleusercontent.com/bb-poster" }],
+        }),
+      );
+    }
+    if (q.includes("'1RootFolderId123' in parents")) {
+      return Promise.resolve(
+        Response.json({
+          files: [
+            { id: "1WrapperSeriesId", name: "Series", mimeType: "application/vnd.google-apps.folder" },
+            {
+              id: "1ShortcutSeriesId",
+              name: "Attack on Titan",
+              mimeType: "application/vnd.google-apps.shortcut",
+              shortcutDetails: { targetId: "1SeriesAoTId1234", targetMimeType: "application/vnd.google-apps.folder" },
+            },
+          ],
+        }),
+      );
+    }
+    if (q.includes("'1WrapperSeriesId' in parents")) {
+      return Promise.resolve(
+        Response.json({
+          files: [
+            { id: "1SeriesStrangerId", name: "Stranger Things", mimeType: "application/vnd.google-apps.folder" },
+            { id: "1SeriesBreakingBad", name: "Breaking Bad", mimeType: "application/vnd.google-apps.folder" },
+          ],
+        }),
+      );
+    }
+    if (q.includes("'1SeriesBreakingBad' in parents") && q.includes("application/vnd.google-apps.folder")) {
+      return Promise.resolve(
+        Response.json({
+          files: [
+            { id: "1Season10Id12345", name: "Season 10", mimeType: "application/vnd.google-apps.folder" },
+            { id: "1Season2Id123456", name: "Season 2", mimeType: "application/vnd.google-apps.folder" },
+            { id: "1Season1Id123456", name: "Season 1", mimeType: "application/vnd.google-apps.folder" },
+          ],
+        }),
+      );
+    }
+    if (q.includes("'1Season1Id123456' in parents")) {
+      return Promise.resolve(
+        Response.json({
+          files: [
+            { id: "ep10", name: "S01E10 Finale.mp4", mimeType: "video/mp4" },
+            { id: "ep2", name: "S01E2 Cat in the Bag.mp4", mimeType: "video/mp4" },
+            { id: "ep1", name: "S01E1 Pilot.mp4", mimeType: "video/mp4" },
+          ],
+        }),
+      );
+    }
+    if (q.includes("'1Season2Id123456' in parents")) {
+      return Promise.resolve(
+        Response.json({
+          files: [{ id: "s2ep1", name: "S02E01 Seven Thirty-Seven.mp4", mimeType: "video/mp4" }],
+        }),
+      );
+    }
+    if (q.includes("'1SeriesBreakingBad' in parents")) {
+      return Promise.resolve(Response.json({ files: [] }));
+    }
+    return Promise.resolve(Response.json({ files: [] }));
+  };
+
+  const series = await listDriveSeries("tok", { folderId: "1RootFolderId123" }, mockFetch);
+  assertEquals(series.map((s) => s.name).join(","), "Attack on Titan,Breaking Bad,Stranger Things");
+  assertEquals(series[0].id, "1SeriesAoTId1234");
+  assertEquals(series[1].thumbnailLink, "https://lh3.googleusercontent.com/bb-poster");
+
+  const detail1 = await getDriveSeriesDetail("tok", "1SeriesBreakingBad", {}, mockFetch);
+  assertEquals(detail1.seasons.map((s) => s.name).join(","), "Season 1,Season 2,Season 10");
+  assertEquals(detail1.activeSeasonId, "1Season1Id123456");
+  assertEquals(detail1.episodes.map((e) => e.id).join(","), "ep1,ep2,ep10");
+
+  const detail2 = await getDriveSeriesDetail("tok", "1SeriesBreakingBad", { seasonId: "1Season2Id123456" }, mockFetch);
+  assertEquals(detail2.activeSeasonId, "1Season2Id123456");
+  assertEquals(detail2.episodes[0].id, "s2ep1");
+
+  // Also test HTTP endpoints with auth enforcement.
+  const { sessions, handler } = makeTestApp(mockFetch);
+  assertEquals((await handler(new Request("http://localhost/api/drive/series"))).status, 401);
+
+  const appCookie = (await sessions.createAppCookie("Jihan")).split(";")[0];
+  const { cookie: gCookie } = await sessions.createSession({
+    userId: "u1",
+    name: "Jihan",
+    accessToken: "tok",
+    expiresAt: Date.now() + 3600_000,
+  });
+  const cookieHeader = `${appCookie}; ${gCookie.split(";")[0]}`;
+
+  const apiDetail = await handler(
+    new Request("http://localhost/api/drive/series/1SeriesBreakingBad?seasonId=1Season2Id123456", {
+      headers: { cookie: cookieHeader },
+    }),
+  );
+  assertEquals(apiDetail.status, 200);
+  const body = await apiDetail.json() as { activeSeasonId: string; episodes: Array<{ id: string }> };
+  assertEquals(body.activeSeasonId, "1Season2Id123456");
+  assertEquals(body.episodes[0].id, "s2ep1");
 });

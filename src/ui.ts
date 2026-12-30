@@ -639,6 +639,41 @@ const MODAL_CSS = `
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
+  .wo-select {
+    appearance: none;
+    -webkit-appearance: none;
+    min-height: 40px;
+    padding: 8px 34px 8px 13px;
+    border-radius: var(--radius-sm);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    background-color: #181822;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 16 16' fill='none' stroke='%23E2E4EC' stroke-width='2'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 11px center;
+    color: var(--text);
+    font-family: inherit;
+    font-size: 13.5px;
+    font-weight: 700;
+    cursor: pointer;
+    max-width: 100%;
+    transition: border-color 200ms var(--ease), background-color 200ms var(--ease), box-shadow 200ms var(--ease);
+  }
+  .wo-select:hover { border-color: rgba(255, 255, 255, 0.34); background-color: #20202D; }
+  .wo-select:focus {
+    outline: none;
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px rgba(229, 9, 20, 0.24);
+  }
+  .drive-series-bar {
+    display: none;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .drive-series-bar .wo-select {
+    flex: 1 1 150px;
+    min-width: 0;
+  }
 `;
 
 const DRIVE_MODAL_HTML = `
@@ -659,6 +694,14 @@ const DRIVE_MODAL_HTML = `
         </div>
         <button class="btn btn-primary" type="submit">Cari</button>
       </form>
+      <div id="drive-series-bar" class="drive-series-bar">
+        <label class="sr-only" for="drive-series-select">Pilih Series</label>
+        <select id="drive-series-select" class="wo-select" aria-label="Pilih Series">
+          <option value="">Semua Film (Bukan Series)</option>
+        </select>
+        <label class="sr-only" for="drive-season-select">Pilih Season</label>
+        <select id="drive-season-select" class="wo-select" aria-label="Pilih Season" style="display:none;"></select>
+      </div>
       <div id="drive-grid" class="drive-grid"></div>
       <button id="drive-more-btn" class="btn" type="button" style="display:none; align-self:center;">Muat Lebih Banyak</button>
     </div>
@@ -916,6 +959,26 @@ export function renderHomePage(opts: {
                   <span id="catalog-count" class="nf-row-count mono"></span>
                 </div>
                 <div class="nf-catalog-controls">
+                  <div id="series-menu-wrap" class="nf-series-wrap" style="display:none;">
+                    <button id="series-menu-btn" class="btn nf-series-btn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="series-menu-panel">
+                      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                        <rect x="2" y="3" width="12" height="10" rx="2" />
+                        <path d="M5 1.5h6M6.5 6.5l3 1.5-3 1.5v-3z" fill="currentColor" stroke="none" />
+                      </svg>
+                      <span>Series</span>
+                      <span id="series-menu-count" class="nf-series-count mono"></span>
+                      <svg class="nf-series-caret" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <path d="M4 6l4 4 4-4" />
+                      </svg>
+                    </button>
+                    <div id="series-menu-panel" class="nf-series-dropdown liquid-glass" role="listbox" aria-label="Daftar Series" hidden>
+                      <div class="nf-series-dd-head">
+                        <span class="tag tag-crimson mono">SERIES</span>
+                        <span class="muted" style="font-size:12px;">Pilih series untuk lihat season</span>
+                      </div>
+                      <div id="series-menu-list" class="nf-series-dd-list"></div>
+                    </div>
+                  </div>
                   <form id="catalog-quick-form" class="nf-quick-search" role="search">
                     <label class="sr-only" for="catalog-quick-search">Filter cepat judul film</label>
                     <svg class="nf-quick-search-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
@@ -950,6 +1013,33 @@ export function renderHomePage(opts: {
       </div>
 
       ${DRIVE_MODAL_HTML}
+
+      <div id="series-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="series-modal-title">
+        <div class="modal-card series-modal-card">
+          <div class="series-modal-hero">
+            <img id="series-modal-bg" class="series-modal-bg" alt="" referrerpolicy="no-referrer" />
+            <div class="series-modal-scrim" aria-hidden="true"></div>
+            <div class="series-modal-hero-inner">
+              <div style="min-width:0;">
+                <span class="tag tag-crimson mono">SERIES</span>
+                <h2 id="series-modal-title" class="series-modal-title">Series</h2>
+                <div id="series-modal-status" class="muted" style="font-size:13px; margin-top:4px;" aria-live="polite"></div>
+              </div>
+              <button id="close-series-modal-btn" class="btn btn-ghost" type="button" style="flex-shrink:0;">Tutup</button>
+            </div>
+          </div>
+          <div class="series-season-bar">
+            <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+              <h3 style="margin:0; font-size:16px; font-weight:800;">Episode</h3>
+              <span id="series-ep-count" class="muted mono" style="font-size:12px;"></span>
+            </div>
+            <label class="sr-only" for="series-season-select">Pilih Season</label>
+            <select id="series-season-select" class="wo-select" aria-label="Pilih Season"></select>
+          </div>
+          <div id="series-modal-err" class="error-box" role="alert" style="display:none;"></div>
+          <div id="series-episode-list" class="series-ep-list"></div>
+        </div>
+      </div>
 
       <script>
         const HAS_GOOGLE = ${hasCatalog};
@@ -999,7 +1089,28 @@ export function renderHomePage(opts: {
         const catalogMoreBtn = document.getElementById("catalog-more-btn");
         const catalogSentinel = document.getElementById("catalog-sentinel");
         const openCatalogBtn = document.getElementById("open-catalog-btn");
+        const seriesMenuWrap = document.getElementById("series-menu-wrap");
+        const seriesMenuBtn = document.getElementById("series-menu-btn");
+        const seriesMenuCount = document.getElementById("series-menu-count");
+        const seriesMenuPanel = document.getElementById("series-menu-panel");
+        const seriesMenuList = document.getElementById("series-menu-list");
+        const seriesModal = document.getElementById("series-modal");
+        const seriesModalCard = seriesModal ? seriesModal.querySelector(".series-modal-card") : null;
+        const seriesModalBg = document.getElementById("series-modal-bg");
+        const seriesModalTitle = document.getElementById("series-modal-title");
+        const seriesModalStatus = document.getElementById("series-modal-status");
+        const seriesModalErr = document.getElementById("series-modal-err");
+        const closeSeriesModalBtn = document.getElementById("close-series-modal-btn");
+        const seriesSeasonSelect = document.getElementById("series-season-select");
+        const seriesEpCount = document.getElementById("series-ep-count");
+        const seriesEpList = document.getElementById("series-episode-list");
+        const driveSeriesBar = document.getElementById("drive-series-bar");
+        const driveSeriesSelect = document.getElementById("drive-series-select");
+        const driveSeasonSelect = document.getElementById("drive-season-select");
         let isLoadingMoreHome = false;
+        let cachedSeriesList = [];
+        const seriesDetailCache = new Map();
+        let activeSeriesItem = null;
 
         if (SHARED_DRIVE) {
           const modalTitleEl = document.getElementById("drive-modal-title");
@@ -1622,8 +1733,375 @@ export function renderHomePage(opts: {
         closeModalBtn.addEventListener("click", () => closeModal(true));
         modal.addEventListener("click", (e) => { if (e.target === modal) closeModal(true); });
         document.addEventListener("keydown", (e) => {
-          if (e.key === "Escape" && modal.classList.contains("is-open")) closeModal(true);
+          if (e.key === "Escape") {
+            if (seriesModal && seriesModal.classList.contains("is-open")) closeSeriesModal(true);
+            else if (seriesMenuPanel && !seriesMenuPanel.hidden) setSeriesMenuOpen(false, true);
+            else if (modal.classList.contains("is-open")) closeModal(true);
+          }
         });
+
+        function setSeriesMenuOpen(open, restoreFocus = false) {
+          if (!seriesMenuPanel || !seriesMenuBtn) return;
+          seriesMenuBtn.setAttribute("aria-expanded", String(open));
+          seriesMenuWrap.classList.toggle("is-open", open);
+          if (open) {
+            seriesMenuPanel.hidden = false;
+            if (window.gsap && !reducedMotion) {
+              window.gsap.fromTo(
+                seriesMenuPanel,
+                { y: -8, scale: 0.97, autoAlpha: 0 },
+                { y: 0, scale: 1, autoAlpha: 1, duration: 0.24, ease: "power3.out", overwrite: "auto", clearProps: "transform" },
+              );
+            }
+          } else {
+            const done = () => {
+              seriesMenuPanel.hidden = true;
+              if (restoreFocus) seriesMenuBtn.focus();
+            };
+            if (window.gsap && !reducedMotion) {
+              window.gsap.to(seriesMenuPanel, { y: -6, scale: 0.98, autoAlpha: 0, duration: 0.16, ease: "power2.in", overwrite: "auto", onComplete: done });
+            } else {
+              done();
+            }
+          }
+        }
+
+        function closeSeriesModal(restoreFocus = true) {
+          if (!seriesModal || !seriesModal.classList.contains("is-open")) return;
+          const finish = () => {
+            seriesModal.classList.remove("is-open");
+            document.body.classList.remove("modal-lock");
+            if (window.gsap) window.gsap.set([seriesModal, seriesModalCard], { clearProps: "all" });
+            if (restoreFocus && seriesMenuBtn) seriesMenuBtn.focus();
+          };
+          if (window.gsap && !reducedMotion && seriesModalCard) {
+            window.gsap.to(seriesModalCard, { y: 12, scale: 0.98, autoAlpha: 0, duration: 0.18, ease: "power2.in", overwrite: "auto" });
+            window.gsap.to(seriesModal, { autoAlpha: 0, duration: 0.2, ease: "power2.in", overwrite: "auto", onComplete: finish });
+          } else {
+            finish();
+          }
+        }
+
+        function setSeriesBackdrop(thumbUrl) {
+          if (!seriesModalBg) return;
+          if (thumbUrl) {
+            const hi = thumbUrl.replace(/=s\\d+/, "=s1280");
+            seriesModalBg.src = hi;
+            seriesModalBg.onerror = () => {
+              if (seriesModalBg.src !== thumbUrl) seriesModalBg.src = thumbUrl;
+              else seriesModalBg.style.display = "none";
+            };
+            seriesModalBg.style.display = "block";
+          } else {
+            seriesModalBg.style.display = "none";
+          }
+        }
+
+        function renderSeriesEpisodes(episodes) {
+          if (!seriesEpList) return;
+          seriesEpList.textContent = "";
+          if (seriesEpCount) seriesEpCount.textContent = episodes.length + " episode";
+          if (!episodes.length) {
+            const empty = document.createElement("div");
+            empty.className = "nf-row-empty";
+            empty.textContent = "Belum ada file video episode di season ini.";
+            seriesEpList.appendChild(empty);
+            return;
+          }
+          const rows = [];
+          episodes.forEach((ep, idx) => {
+            const row = document.createElement("div");
+            row.className = "series-ep-row";
+
+            const num = document.createElement("span");
+            num.className = "series-ep-num mono";
+            num.textContent = String(idx + 1).padStart(2, "0");
+
+            const thumb = document.createElement("div");
+            thumb.className = "series-ep-thumb";
+            if (ep.thumbnailLink) {
+              const img = document.createElement("img");
+              img.src = ep.thumbnailLink;
+              img.width = 240;
+              img.height = 135;
+              img.alt = cleanTitle(ep.name);
+              img.referrerPolicy = "no-referrer";
+              img.loading = "lazy";
+              img.onerror = () => { img.remove(); thumb.classList.add("is-empty"); };
+              thumb.appendChild(img);
+            } else {
+              thumb.classList.add("is-empty");
+            }
+            const dur = fmtDuration(ep.videoMediaMetadata?.durationMillis);
+            if (dur) {
+              const badge = document.createElement("span");
+              badge.className = "drive-dur mono";
+              badge.textContent = dur;
+              thumb.appendChild(badge);
+            }
+
+            const info = document.createElement("div");
+            info.className = "series-ep-info";
+            const title = document.createElement("div");
+            title.className = "series-ep-title";
+            title.textContent = cleanTitle(ep.name);
+            title.title = ep.name;
+            const meta = document.createElement("div");
+            meta.className = "muted mono";
+            meta.style.fontSize = "11px";
+            meta.textContent = [dur, fmtBytes(ep.size)].filter(Boolean).join(" | ") || "VIDEO";
+            info.append(title, meta);
+
+            const playBtn = document.createElement("button");
+            playBtn.type = "button";
+            playBtn.className = "btn btn-primary series-ep-play";
+            playBtn.textContent = "Tonton";
+            playBtn.addEventListener("click", (e) => {
+              e.stopPropagation();
+              createPrivateRoom(ep.id, playBtn, null, "Tonton", seriesModalErr);
+            });
+
+            row.addEventListener("click", () => {
+              closeSeriesModal(false);
+              selectVideo(ep, { fromShelf: true });
+            });
+
+            row.append(num, thumb, info, playBtn);
+            seriesEpList.appendChild(row);
+            rows.push(row);
+          });
+          if (rows.length && window.gsap && !reducedMotion) {
+            window.gsap.fromTo(
+              rows,
+              { y: 12, autoAlpha: 0 },
+              { y: 0, autoAlpha: 1, duration: 0.3, stagger: 0.03, ease: "power2.out", overwrite: "auto", clearProps: "transform" },
+            );
+          }
+        }
+
+        async function fetchSeriesSeason(seriesId, seasonId) {
+          const cacheKey = seriesId + "::" + (seasonId || "__first__");
+          if (seriesDetailCache.has(cacheKey)) return seriesDetailCache.get(cacheKey);
+          const q = seasonId ? "?seasonId=" + encodeURIComponent(seasonId) : "";
+          const res = await fetch("/api/drive/series/" + encodeURIComponent(seriesId) + q);
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || "Gagal memuat episode series.");
+          seriesDetailCache.set(cacheKey, data);
+          if (data.activeSeasonId) seriesDetailCache.set(seriesId + "::" + data.activeSeasonId, data);
+          return data;
+        }
+
+        async function loadSeriesEpisodesIntoModal(series, seasonId) {
+          if (!seriesEpList) return;
+          if (seriesModalErr) seriesModalErr.style.display = "none";
+          seriesEpList.textContent = "";
+          for (let i = 0; i < 4; i++) {
+            const sk = document.createElement("div");
+            sk.className = "series-ep-skeleton";
+            seriesEpList.appendChild(sk);
+          }
+          if (seriesModalStatus) seriesModalStatus.textContent = "Memuat season dan episode...";
+          try {
+            const data = await fetchSeriesSeason(series.id, seasonId);
+            if (!activeSeriesItem || activeSeriesItem.id !== series.id) return;
+            const seasons = Array.isArray(data.seasons) ? data.seasons : [];
+            if (seriesSeasonSelect) {
+              seriesSeasonSelect.textContent = "";
+              for (const s of seasons) {
+                const opt = document.createElement("option");
+                opt.value = s.id;
+                opt.textContent = s.name;
+                if (s.id === data.activeSeasonId) opt.selected = true;
+                seriesSeasonSelect.appendChild(opt);
+              }
+              seriesSeasonSelect.disabled = seasons.length <= 1;
+            }
+            const eps = Array.isArray(data.episodes) ? data.episodes : [];
+            if (!series.thumbnailLink && eps[0]?.thumbnailLink) {
+              series.thumbnailLink = eps[0].thumbnailLink;
+              setSeriesBackdrop(series.thumbnailLink);
+            }
+            if (seriesModalStatus) {
+              seriesModalStatus.textContent = seasons.length + " season tersedia";
+            }
+            renderSeriesEpisodes(eps);
+          } catch (err) {
+            seriesEpList.textContent = "";
+            if (seriesModalStatus) seriesModalStatus.textContent = "Gagal memuat series";
+            if (seriesModalErr) {
+              seriesModalErr.textContent = err.message;
+              seriesModalErr.style.display = "block";
+            }
+          }
+        }
+
+        function openSeriesModal(series) {
+          if (!seriesModal) return;
+          activeSeriesItem = series;
+          setSeriesMenuOpen(false, false);
+          if (seriesModalTitle) seriesModalTitle.textContent = cleanTitle(series.name);
+          setSeriesBackdrop(series.thumbnailLink || "");
+          if (seriesEpCount) seriesEpCount.textContent = "";
+          if (seriesSeasonSelect) {
+            seriesSeasonSelect.textContent = "";
+            const loadingOpt = document.createElement("option");
+            loadingOpt.textContent = "Memuat season...";
+            seriesSeasonSelect.appendChild(loadingOpt);
+            seriesSeasonSelect.disabled = true;
+          }
+          document.body.classList.add("modal-lock");
+          seriesModal.classList.add("is-open");
+          if (window.gsap && !reducedMotion && seriesModalCard) {
+            window.gsap.fromTo(seriesModal, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.24, ease: "power2.out", overwrite: "auto" });
+            window.gsap.fromTo(
+              seriesModalCard,
+              { y: 20, scale: 0.97, autoAlpha: 0 },
+              { y: 0, scale: 1, autoAlpha: 1, duration: 0.34, ease: "power3.out", overwrite: "auto" },
+            );
+          }
+          if (closeSeriesModalBtn) closeSeriesModalBtn.focus();
+          loadSeriesEpisodesIntoModal(series, undefined);
+        }
+
+        function populateSeriesDropdowns(seriesList) {
+          cachedSeriesList = Array.isArray(seriesList) ? seriesList : [];
+          if (seriesMenuWrap && seriesMenuList && seriesMenuCount) {
+            if (!cachedSeriesList.length) {
+              seriesMenuWrap.style.display = "none";
+            } else {
+              seriesMenuCount.textContent = String(cachedSeriesList.length);
+              seriesMenuList.textContent = "";
+              for (const s of cachedSeriesList) {
+                const itemBtn = document.createElement("button");
+                itemBtn.type = "button";
+                itemBtn.className = "nf-series-dd-item";
+                itemBtn.setAttribute("role", "option");
+
+                const thumb = document.createElement("span");
+                thumb.className = "nf-series-dd-thumb";
+                if (s.thumbnailLink) {
+                  const img = document.createElement("img");
+                  img.src = s.thumbnailLink;
+                  img.alt = "";
+                  img.referrerPolicy = "no-referrer";
+                  img.loading = "lazy";
+                  img.onerror = () => { img.remove(); thumb.textContent = cleanTitle(s.name).slice(0, 2).toUpperCase(); };
+                  thumb.appendChild(img);
+                } else {
+                  thumb.textContent = cleanTitle(s.name).slice(0, 2).toUpperCase();
+                }
+
+                const label = document.createElement("span");
+                label.className = "nf-series-dd-name";
+                label.textContent = cleanTitle(s.name);
+                label.title = s.name;
+
+                const arrow = document.createElement("span");
+                arrow.className = "nf-series-dd-arrow";
+                arrow.setAttribute("aria-hidden", "true");
+                arrow.textContent = "›";
+
+                itemBtn.append(thumb, label, arrow);
+                itemBtn.addEventListener("click", () => openSeriesModal(s));
+                seriesMenuList.appendChild(itemBtn);
+              }
+              seriesMenuWrap.style.display = "inline-flex";
+              if (window.gsap && !reducedMotion) {
+                window.gsap.fromTo(
+                  seriesMenuWrap,
+                  { y: 6, autoAlpha: 0 },
+                  { y: 0, autoAlpha: 1, duration: 0.34, ease: "power2.out", overwrite: "auto", clearProps: "transform" },
+                );
+              }
+            }
+          }
+
+          if (driveSeriesBar && driveSeriesSelect) {
+            if (!cachedSeriesList.length) {
+              driveSeriesBar.style.display = "none";
+            } else {
+              driveSeriesSelect.textContent = "";
+              const allOpt = document.createElement("option");
+              allOpt.value = "";
+              allOpt.textContent = "Semua Film (Bukan Series)";
+              driveSeriesSelect.appendChild(allOpt);
+              for (const s of cachedSeriesList) {
+                const opt = document.createElement("option");
+                opt.value = s.id;
+                opt.textContent = "Series: " + cleanTitle(s.name);
+                driveSeriesSelect.appendChild(opt);
+              }
+              driveSeriesBar.style.display = "flex";
+            }
+          }
+        }
+
+        async function loadHomeSeries() {
+          if (!HAS_GOOGLE) return;
+          try {
+            const res = await fetch("/api/drive/series");
+            if (!res.ok) return;
+            const data = await res.json();
+            populateSeriesDropdowns(data.series || []);
+          } catch {
+            // Series dropdown stays hidden if Drive has no folders or fails quietly.
+          }
+        }
+
+        if (seriesMenuBtn) {
+          seriesMenuBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            setSeriesMenuOpen(seriesMenuPanel.hidden, false);
+          });
+        }
+        document.addEventListener("click", (e) => {
+          if (seriesMenuPanel && !seriesMenuPanel.hidden && seriesMenuWrap && !seriesMenuWrap.contains(e.target)) {
+            setSeriesMenuOpen(false, false);
+          }
+        });
+        if (closeSeriesModalBtn) closeSeriesModalBtn.addEventListener("click", () => closeSeriesModal(true));
+        if (seriesModal) seriesModal.addEventListener("click", (e) => { if (e.target === seriesModal) closeSeriesModal(true); });
+        if (seriesSeasonSelect) {
+          seriesSeasonSelect.addEventListener("change", () => {
+            if (activeSeriesItem && seriesSeasonSelect.value) {
+              loadSeriesEpisodesIntoModal(activeSeriesItem, seriesSeasonSelect.value);
+            }
+          });
+        }
+        if (driveSeriesSelect && driveSeasonSelect) {
+          const loadDriveModalSeries = async (seriesId, seasonId) => {
+            if (!seriesId) {
+              driveSeasonSelect.style.display = "none";
+              loadDriveVideos(false);
+              return;
+            }
+            showLoadingSkeletons();
+            moreBtn.style.display = "none";
+            driveStatus.textContent = "Memuat episode series...";
+            try {
+              const data = await fetchSeriesSeason(seriesId, seasonId);
+              const seasons = Array.isArray(data.seasons) ? data.seasons : [];
+              driveSeasonSelect.textContent = "";
+              for (const s of seasons) {
+                const opt = document.createElement("option");
+                opt.value = s.id;
+                opt.textContent = s.name;
+                if (s.id === data.activeSeasonId) opt.selected = true;
+                driveSeasonSelect.appendChild(opt);
+              }
+              driveSeasonSelect.style.display = seasons.length ? "block" : "none";
+              driveGrid.textContent = "";
+              const eps = (data.episodes || []).map((ep) => renderVideoCard(ep));
+              driveStatus.textContent = eps.length ? eps.length + " episode tersedia" : "Belum ada episode di season ini.";
+              animateCards(eps);
+            } catch (err) {
+              driveGrid.textContent = "";
+              driveStatus.textContent = "Gagal memuat series: " + err.message;
+            }
+          };
+          driveSeriesSelect.addEventListener("change", () => loadDriveModalSeries(driveSeriesSelect.value, undefined));
+          driveSeasonSelect.addEventListener("change", () => loadDriveModalSeries(driveSeriesSelect.value, driveSeasonSelect.value));
+        }
         searchInput.addEventListener("input", syncClearSearchBtn);
         if (searchClearBtn) {
           searchClearBtn.addEventListener("click", () => {
@@ -1764,6 +2242,7 @@ export function renderHomePage(opts: {
 
         loadActiveRooms();
         loadHomeCatalog();
+        loadHomeSeries();
         setInterval(loadActiveRooms, 5000);
       </script>`;
 
@@ -1931,6 +2410,280 @@ export function renderHomePage(opts: {
       gap: 8px;
       flex-wrap: wrap;
       max-width: 100%;
+    }
+    .nf-series-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+    }
+    .nf-series-btn {
+      min-height: 40px;
+      padding: 8px 13px;
+      font-size: 13.5px;
+      background: linear-gradient(145deg, rgba(229, 9, 20, 0.22) 0%, rgba(28, 22, 28, 0.88) 100%);
+      border-color: rgba(229, 9, 20, 0.48);
+      color: #FFFFFF;
+    }
+    .nf-series-btn:hover:not(:disabled) {
+      background: linear-gradient(145deg, rgba(229, 9, 20, 0.34) 0%, rgba(36, 26, 32, 0.94) 100%);
+      border-color: rgba(229, 9, 20, 0.8);
+    }
+    .nf-series-count {
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: rgba(229, 9, 20, 0.35);
+      font-size: 11px;
+      color: #FFD7DA;
+    }
+    .nf-series-caret {
+      transition: transform 220ms var(--ease);
+    }
+    .nf-series-wrap.is-open .nf-series-caret {
+      transform: rotate(180deg);
+    }
+    .nf-series-dropdown {
+      position: absolute;
+      top: calc(100% + 8px);
+      left: 0;
+      z-index: 45;
+      width: min(310px, calc(100vw - 32px));
+      border-radius: var(--radius-md);
+      padding: 10px;
+      display: grid;
+      gap: 8px;
+      will-change: transform, opacity;
+    }
+    .nf-series-dropdown[hidden] { display: none; }
+    .nf-series-dd-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 2px 4px 6px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .nf-series-dd-list {
+      display: grid;
+      gap: 4px;
+      max-height: min(320px, 52dvh);
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+    .nf-series-dd-item {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 7px 8px;
+      border: 1px solid transparent;
+      border-radius: var(--radius-sm);
+      background: transparent;
+      color: var(--text);
+      font-family: inherit;
+      text-align: left;
+      transition: background-color 180ms var(--ease), border-color 180ms var(--ease), transform 180ms var(--ease);
+    }
+    .nf-series-dd-item:hover {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: rgba(255, 255, 255, 0.14);
+      transform: translateX(2px);
+    }
+    .nf-series-dd-thumb {
+      width: 44px;
+      height: 28px;
+      border-radius: 6px;
+      flex-shrink: 0;
+      overflow: hidden;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(135deg, #431018 0%, #1B1B26 100%);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      font-size: 11px;
+      font-weight: 800;
+      color: #FFD2D6;
+    }
+    .nf-series-dd-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .nf-series-dd-name {
+      flex: 1 1 auto;
+      min-width: 0;
+      font-size: 13.5px;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .nf-series-dd-arrow {
+      color: var(--muted);
+      font-size: 18px;
+      line-height: 1;
+      flex-shrink: 0;
+    }
+    .series-modal-card {
+      max-width: 760px;
+      padding: 0;
+      overflow: hidden;
+      gap: 0;
+    }
+    .series-modal-hero {
+      position: relative;
+      min-height: 136px;
+      display: flex;
+      align-items: flex-end;
+      background: linear-gradient(135deg, #270C12 0%, #14141B 68%);
+      overflow: hidden;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .series-modal-bg {
+      display: none;
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      opacity: 0.45;
+      pointer-events: none;
+    }
+    .series-modal-scrim {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(180deg, rgba(16, 16, 22, 0.35) 0%, rgba(20, 20, 27, 0.96) 100%);
+      pointer-events: none;
+    }
+    .series-modal-hero-inner {
+      position: relative;
+      z-index: 2;
+      width: 100%;
+      padding: 18px 18px 14px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .series-modal-title {
+      margin-top: 8px;
+      font-size: clamp(20px, 3.6vw, 26px);
+      font-weight: 800;
+      line-height: 1.16;
+      color: #FFFFFF;
+    }
+    .series-season-bar {
+      padding: 12px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(255, 255, 255, 0.02);
+    }
+    .series-ep-list {
+      flex: 1 1 0%;
+      min-height: 180px;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      padding: 12px 16px 16px;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 10px;
+      align-content: start;
+    }
+    .series-ep-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px;
+      border-radius: var(--radius-sm);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      background: #1A1A23;
+      cursor: pointer;
+      min-width: 0;
+      transition: transform 200ms var(--ease), border-color 200ms var(--ease), background-color 200ms var(--ease);
+    }
+    .series-ep-row:hover {
+      border-color: rgba(229, 9, 20, 0.6);
+      background: #20202C;
+      transform: translateY(-1px);
+    }
+    .series-ep-num {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--muted);
+      width: 24px;
+      text-align: center;
+      flex-shrink: 0;
+    }
+    .series-ep-thumb {
+      position: relative;
+      width: 112px;
+      aspect-ratio: 16 / 9;
+      border-radius: 7px;
+      overflow: hidden;
+      flex-shrink: 0;
+      background: var(--surface-high);
+    }
+    .series-ep-thumb.is-empty::after {
+      content: "EP";
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+    }
+    .series-ep-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .series-ep-info {
+      flex: 1 1 0%;
+      min-width: 0;
+      display: grid;
+      gap: 3px;
+    }
+    .series-ep-title {
+      font-size: 13.5px;
+      font-weight: 700;
+      line-height: 1.32;
+      color: #FFFFFF;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      overflow-wrap: anywhere;
+    }
+    .series-ep-play {
+      min-height: 36px;
+      padding: 6px 12px;
+      font-size: 12.5px;
+      flex-shrink: 0;
+    }
+    .series-ep-skeleton {
+      height: 76px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface-low);
+      position: relative;
+      overflow: hidden;
+    }
+    .series-ep-skeleton::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.06) 50%, transparent 100%);
+      animation: skelSweep 1.2s var(--ease) infinite;
+    }
+    @media (max-width: 520px) {
+      .series-ep-num { display: none; }
+      .series-ep-thumb { width: 88px; }
+      .series-ep-row { gap: 9px; padding: 8px; }
+      .series-ep-play { padding: 6px 10px; font-size: 12px; }
     }
     .nf-quick-search {
       position: relative;
@@ -3441,6 +4194,11 @@ export function renderRoomPage(opts: {
     const driveStatus = document.getElementById("drive-status");
     const driveGrid = document.getElementById("drive-grid");
     const driveMoreBtn = document.getElementById("drive-more-btn");
+    const driveSeriesBar = document.getElementById("drive-series-bar");
+    const driveSeriesSelect = document.getElementById("drive-series-select");
+    const driveSeasonSelect = document.getElementById("drive-season-select");
+    let roomSeriesLoaded = false;
+    const roomSeriesCache = new Map();
     const gateEl = document.getElementById("autoplay-gate");
     const unlockBtn = document.getElementById("unlock-btn");
     const copyBtn = document.getElementById("copy-btn");
@@ -4565,6 +5323,28 @@ export function renderRoomPage(opts: {
       }
       closeModalBtn.focus();
       if (!driveGrid.children.length) loadRoomDriveVideos(false);
+      if (!roomSeriesLoaded && driveSeriesBar && driveSeriesSelect) {
+        roomSeriesLoaded = true;
+        fetch("/api/drive/series")
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            const list = Array.isArray(data?.series) ? data.series : [];
+            if (!list.length) return;
+            driveSeriesSelect.textContent = "";
+            const allOpt = document.createElement("option");
+            allOpt.value = "";
+            allOpt.textContent = "Semua Film (Bukan Series)";
+            driveSeriesSelect.appendChild(allOpt);
+            for (const s of list) {
+              const opt = document.createElement("option");
+              opt.value = s.id;
+              opt.textContent = "Series: " + cleanTitle(s.name);
+              driveSeriesSelect.appendChild(opt);
+            }
+            driveSeriesBar.style.display = "flex";
+          })
+          .catch(() => {});
+      }
     }
 
     function closeDriveModal() {
@@ -4720,6 +5500,62 @@ export function renderRoomPage(opts: {
       loadRoomDriveVideos(false);
     });
     driveMoreBtn.addEventListener("click", () => loadRoomDriveVideos(true));
+    if (driveSeriesSelect && driveSeasonSelect) {
+      const loadRoomSeries = async (seriesId, seasonId) => {
+        if (!seriesId) {
+          driveSeasonSelect.style.display = "none";
+          loadRoomDriveVideos(false);
+          return;
+        }
+        driveGrid.textContent = "";
+        for (let i = 0; i < 6; i++) {
+          const skel = document.createElement("div");
+          skel.className = "drive-skeleton";
+          driveGrid.appendChild(skel);
+        }
+        driveMoreBtn.style.display = "none";
+        driveStatus.textContent = "Memuat episode series...";
+        try {
+          const key = seriesId + "::" + (seasonId || "__first__");
+          let data = roomSeriesCache.get(key);
+          if (!data) {
+            const q = seasonId ? "?seasonId=" + encodeURIComponent(seasonId) : "";
+            const res = await fetch("/api/drive/series/" + encodeURIComponent(seriesId) + q);
+            data = await res.json();
+            if (!res.ok) throw new Error(data.error || "Gagal memuat series.");
+            roomSeriesCache.set(key, data);
+            if (data.activeSeasonId) roomSeriesCache.set(seriesId + "::" + data.activeSeasonId, data);
+          }
+          const seasons = Array.isArray(data.seasons) ? data.seasons : [];
+          driveSeasonSelect.textContent = "";
+          for (const s of seasons) {
+            const opt = document.createElement("option");
+            opt.value = s.id;
+            opt.textContent = s.name;
+            if (s.id === data.activeSeasonId) opt.selected = true;
+            driveSeasonSelect.appendChild(opt);
+          }
+          driveSeasonSelect.style.display = seasons.length ? "block" : "none";
+          driveGrid.textContent = "";
+          const added = (data.episodes || []).map((ep) => renderDriveCard(ep));
+          driveStatus.textContent = added.length
+            ? "Ketuk episode untuk masuk ke queue:"
+            : "Belum ada episode di season ini.";
+          if (added.length && window.gsap && !reducedMotion) {
+            window.gsap.fromTo(
+              added,
+              { y: 14, autoAlpha: 0 },
+              { y: 0, autoAlpha: 1, duration: 0.34, stagger: 0.03, ease: "power2.out", overwrite: "auto", clearProps: "transform" },
+            );
+          }
+        } catch (err) {
+          driveGrid.textContent = "";
+          driveStatus.textContent = "Gagal memuat series: " + err.message;
+        }
+      };
+      driveSeriesSelect.addEventListener("change", () => loadRoomSeries(driveSeriesSelect.value, undefined));
+      driveSeasonSelect.addEventListener("change", () => loadRoomSeries(driveSeriesSelect.value, driveSeasonSelect.value));
+    }
 
     try {
       const saved = JSON.parse(sessionStorage.getItem(STORAGE_KEY) || "null");

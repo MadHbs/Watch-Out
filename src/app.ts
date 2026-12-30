@@ -10,6 +10,8 @@ import {
   DriveApiError,
   type DriveFileMeta,
   fetchDriveFileMeta,
+  getDriveSeriesDetail,
+  listDriveSeries,
   listDriveVideos,
   parseDriveFileId,
   proxyDriveVideo,
@@ -350,6 +352,81 @@ export function createAppHandler(deps: AppDeps): (req: Request) => Promise<Respo
           }
         }
         const message = err instanceof Error ? err.message : "Gagal memuat daftar video Drive.";
+        return Response.json({ error: message }, { status: 400 });
+      }
+    }
+
+    if (req.method === "GET" && pathname === "/api/drive/series") {
+      const appUser = await deps.sessions.getAppUser(req);
+      if (!appUser) {
+        return Response.json({ error: "Silakan login terlebih dahulu." }, { status: 401 });
+      }
+      const session = await deps.sessions.resolveDriveSession(req, appUser);
+      if (!session) {
+        return Response.json({ error: "Silakan hubungkan Google Drive terlebih dahulu." }, { status: 401 });
+      }
+      const folderId = deps.sessions.getDriveFolderId();
+      let token = await deps.sessions.getValidAccessToken(session, false, fetchFn);
+      if (!token) {
+        const msg = deps.sessions.hasServiceAccount()
+          ? "Gagal terhubung ke Google Drive admin. Periksa konfigurasi Service Account."
+          : "Sesi Google kedaluwarsa. Silakan login ulang.";
+        return Response.json({ error: msg }, { status: deps.sessions.hasServiceAccount() ? 502 : 401 });
+      }
+      try {
+        return Response.json({ series: await listDriveSeries(token, { folderId }, fetchFn) });
+      } catch (err) {
+        if (err instanceof DriveApiError && err.status === 401) {
+          token = await deps.sessions.getValidAccessToken(session, true, fetchFn);
+          if (token) {
+            try {
+              return Response.json({ series: await listDriveSeries(token, { folderId }, fetchFn) });
+            } catch (retryErr) {
+              const msg = retryErr instanceof Error ? retryErr.message : "Gagal memuat series.";
+              return Response.json({ error: msg }, { status: 400 });
+            }
+          }
+        }
+        const message = err instanceof Error ? err.message : "Gagal memuat daftar series.";
+        return Response.json({ error: message }, { status: 400 });
+      }
+    }
+
+    const seriesDetailMatch = pathname.match(/^\/api\/drive\/series\/([a-zA-Z0-9_-]{10,120})$/);
+    if (req.method === "GET" && seriesDetailMatch) {
+      const appUser = await deps.sessions.getAppUser(req);
+      if (!appUser) {
+        return Response.json({ error: "Silakan login terlebih dahulu." }, { status: 401 });
+      }
+      const session = await deps.sessions.resolveDriveSession(req, appUser);
+      if (!session) {
+        return Response.json({ error: "Silakan hubungkan Google Drive terlebih dahulu." }, { status: 401 });
+      }
+      const seriesId = seriesDetailMatch[1];
+      const rawSeasonId = url.searchParams.get("seasonId") ?? undefined;
+      const seasonId = rawSeasonId ? (parseDriveFileId(rawSeasonId) ?? undefined) : undefined;
+      let token = await deps.sessions.getValidAccessToken(session, false, fetchFn);
+      if (!token) {
+        const msg = deps.sessions.hasServiceAccount()
+          ? "Gagal terhubung ke Google Drive admin. Periksa konfigurasi Service Account."
+          : "Sesi Google kedaluwarsa. Silakan login ulang.";
+        return Response.json({ error: msg }, { status: deps.sessions.hasServiceAccount() ? 502 : 401 });
+      }
+      try {
+        return Response.json(await getDriveSeriesDetail(token, seriesId, { seasonId }, fetchFn));
+      } catch (err) {
+        if (err instanceof DriveApiError && err.status === 401) {
+          token = await deps.sessions.getValidAccessToken(session, true, fetchFn);
+          if (token) {
+            try {
+              return Response.json(await getDriveSeriesDetail(token, seriesId, { seasonId }, fetchFn));
+            } catch (retryErr) {
+              const msg = retryErr instanceof Error ? retryErr.message : "Gagal memuat season & episode.";
+              return Response.json({ error: msg }, { status: 400 });
+            }
+          }
+        }
+        const message = err instanceof Error ? err.message : "Gagal memuat daftar episode series.";
         return Response.json({ error: message }, { status: 400 });
       }
     }

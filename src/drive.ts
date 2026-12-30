@@ -1,6 +1,8 @@
 const FILE_ID_RE = /^[a-zA-Z0-9_-]{10,120}$/;
 const VIDEO_EXT_RE = /\.(mp4|webm|mkv|mov|m4v|avi)$/i;
 const SHORTCUT_MIME = "application/vnd.google-apps.shortcut";
+const FOLDER_MIME = "application/vnd.google-apps.folder";
+const SERIES_WRAPPER_RE = /^(series|serial|tv\s*series|tv\s*shows?)$/i;
 
 interface DriveShortcutDetails {
   targetId?: string;
@@ -19,8 +21,35 @@ export interface DriveVideoItem extends DriveFileMeta {
   videoMediaMetadata?: { durationMillis?: string };
 }
 
+export interface DriveSeriesItem {
+  id: string;
+  name: string;
+  thumbnailLink?: string;
+}
+
+export interface DriveSeasonItem {
+  id: string;
+  name: string;
+}
+
+export interface DriveSeriesDetail {
+  id: string;
+  seasons: DriveSeasonItem[];
+  activeSeasonId: string | null;
+  episodes: DriveVideoItem[];
+}
+
 interface RawDriveVideoItem extends DriveVideoItem {
   shortcutDetails?: DriveShortcutDetails;
+  parents?: string[];
+}
+
+function naturalCompare(a: string, b: string): number {
+  return a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+}
+
+function escapeDriveQueryValue(val: string): string {
+  return val.trim().replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 }
 
 export class DriveApiError extends Error {
@@ -260,6 +289,218 @@ export async function listDriveVideos(
     files,
     nextPageToken: data.nextPageToken,
     ...(totalCount !== undefined ? { totalCount } : {}),
+  };
+}
+
+async function listChildFolders(
+  accessToken: string,
+  parentId: string | undefined,
+  fetchFn: typeof fetch,
+): Promise<Array<{ id: string; name: string; parents?: string[] }>> {
+  const parts = [
+    `(mimeType = '${FOLDER_MIME}' or mimeType = '${SHORTCUT_MIME}')`,
+    "trashed = false",
+  ];
+  if (parentId) {
+    parts.push(`'${escapeDriveQueryValue(parentId)}' in parents`);
+  }
+  const params = new URLSearchParams({
+    q: parts.join(" and "),
+    pageSize: "100",
+    supportsAllDrives: "true",
+    includeItemsFromAllDrives: "true",
+    fields: "files(id,name,mimeType,parents,shortcutDetails(targetId,targetMimeType))",
+  });
+  const res = await fetchFn(`https://www.googleapis.com/drive/v3/files?${params.toString()}`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!res.ok) await throwDriveApiError(res);
+
+  const data = (await res.json()) as { files?: RawDriveVideoItem[] };
+  const seen = new Set<string>();
+  const folders: Array<{ id: string; name: string; parents?: string[] }> = [];
+  for (const item of data.files ?? []) {
+    if (item.mimeType === FOLDER_MIME && item.id) {
+      if (!seen.has(item.id)) {
+        seen.add(item.id);
+        folders.push({ id: item.id, name: item.name, parents: item.parents });
+      }
+    } else if (
+      item.mimeType === SHORTCUT_MIME &&
+      item.shortcutDetails?.targetId &&
+      item.shortcutDetails.targetMimeType === FOLDER_MIME
+    ) {
+      const targetId = item.shortcutDetails.targetId;
+      if (!seen.has(targetId)) {
+        seen.add(targetId);
+        folders.push({ id: targetId, name: item.name, parents: item.parents });
+      }
+    }
+  }
+  folders.sort((a, b) => naturalCompare(a.name, b.name));
+  return folders;
+}
+
+/** Lists Drive folders representing Series (auto-unwrapping an optional "Series" wrapper folder). */
+export async function listDriveSeries(
+  accessToken: string,
+  opts: { folderId?: string } = {},
+  fetchFn: typeof fetch = fetch,
+): Promise<DriveSeriesItem[]> {
+  const rawFolders = await listChildFolders(accessToken, opts.folderId, fetchFn);
+  let candidates: Array<{ id: string; name: string }> = [];
+
+  if (opts.folderId) {
+    for (const folder of rawFolders) {
+      if (SERIES_WRAPPER_RE.test(folder.name.trim())) {
+        const inner = await listChildFolders(accessToken, folder.id, fetchFn).catch(() => []);
+        if (inner.length > 0) {
+          candidates.push(...inner);
+          continue;
+        }
+      }
+      candidates.push(folder);
+    }
+  } else {
+    const folderIds = new Set(rawFolders.map((f) => f.id));
+    const wrapperIds = new Set(
+      rawFolders.filter((f) => SERIES_WRAPPER_RE.test(f.name.trim())).map((f) => f.id),
+    );
+    const hasInnerInWrapper = new Set<string>();
+    for (const f of rawFolders) {
+      if (f.parents?.some((p) => wrapperIds.has(p))) {
+        for (const p of f.parents) {
+          if (wrapperIds.has(p)) hasInnerInWrapper.add(p);
+        }
+      }
+    }
+    candidates = rawFolders.filter((f) => {
+      if (hasInnerInWrapper.has(f.id)) return false;
+      const parentInSet = f.parents?.some((p) => folderIds.has(p) && !hasInnerInWrapper.has(p));
+      return !parentInSet;
+    });
+  }
+
+  const dedup = new Map<string, DriveSeriesItem>();
+  for (const c of candidates) {
+    if (!dedup.has(c.id)) dedup.set(c.id, { id: c.id, name: c.name });
+  }
+  const series = Array.from(dedup.values()).sort((a, b) => naturalCompare(a.name, b.name));
+
+  // Best-effort single batched query for optional poster images placed directly inside series folders.
+  if (series.length > 0 && series.length <= 20) {
+    const parentExpr = series.map((s) => `'${escapeDriveQueryValue(s.id)}' in parents`).join(" or ");
+    const imgParams = new URLSearchParams({
+      q: `(${parentExpr}) and mimeType contains 'image/' and trashed = false`,
+      pageSize: "40",
+      supportsAllDrives: "true",
+      includeItemsFromAllDrives: "true",
+      fields: "files(parents,thumbnailLink)",
+    });
+    const imgRes = await fetchFn(`https://www.googleapis.com/drive/v3/files?${imgParams.toString()}`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }).catch(() => null);
+    if (imgRes?.ok) {
+      const imgData = (await imgRes.json()) as { files?: Array<{ parents?: string[]; thumbnailLink?: string }> };
+      for (const img of imgData.files ?? []) {
+        if (!img.thumbnailLink || !img.parents) continue;
+        for (const p of img.parents) {
+          const target = dedup.get(p);
+          if (target && !target.thumbnailLink) target.thumbnailLink = img.thumbnailLink;
+        }
+      }
+    }
+  }
+
+  return series;
+}
+
+async function listFolderEpisodes(
+  accessToken: string,
+  folderId: string,
+  fetchFn: typeof fetch,
+): Promise<DriveVideoItem[]> {
+  const seen = new Set<string>();
+  const episodes: DriveVideoItem[] = [];
+  let pageToken: string | undefined;
+
+  for (let page = 0; page < 2; page++) {
+    const params = new URLSearchParams({
+      q: `'${escapeDriveQueryValue(folderId)}' in parents and (mimeType contains 'video/' or mimeType = '${SHORTCUT_MIME}') and trashed = false`,
+      pageSize: "100",
+      supportsAllDrives: "true",
+      includeItemsFromAllDrives: "true",
+      fields:
+        "nextPageToken,files(id,name,mimeType,size,thumbnailLink,videoMediaMetadata(durationMillis),shortcutDetails(targetId,targetMimeType))",
+    });
+    if (pageToken) params.set("pageToken", pageToken);
+
+    const res = await fetchFn(`https://www.googleapis.com/drive/v3/files?${params.toString()}`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (!res.ok) await throwDriveApiError(res);
+
+    const data = (await res.json()) as { files?: RawDriveVideoItem[]; nextPageToken?: string };
+    const resolved = await Promise.all(
+      (data.files ?? []).map((item) =>
+        item.mimeType === SHORTCUT_MIME
+          ? resolveShortcutVideo(item, accessToken, fetchFn)
+          : Promise.resolve<DriveVideoItem>(item)
+      ),
+    );
+    for (const item of resolved) {
+      if (!item || seen.has(item.id)) continue;
+      seen.add(item.id);
+      episodes.push(item);
+    }
+    if (!data.nextPageToken) break;
+    pageToken = data.nextPageToken;
+  }
+
+  episodes.sort((a, b) => naturalCompare(a.name, b.name));
+  return episodes;
+}
+
+/** Lists Seasons inside a Series folder and the naturally-sorted Episodes of the active Season. */
+export async function getDriveSeriesDetail(
+  accessToken: string,
+  seriesId: string,
+  opts: { seasonId?: string } = {},
+  fetchFn: typeof fetch = fetch,
+): Promise<DriveSeriesDetail> {
+  const seasonFolders = await listChildFolders(accessToken, seriesId, fetchFn);
+  if (seasonFolders.length === 0) {
+    const episodes = await listFolderEpisodes(accessToken, seriesId, fetchFn);
+    return {
+      id: seriesId,
+      seasons: [{ id: seriesId, name: "Season 1" }],
+      activeSeasonId: seriesId,
+      episodes,
+    };
+  }
+
+  const seasons: DriveSeasonItem[] = seasonFolders.map((f) => ({ id: f.id, name: f.name }));
+  const requested = opts.seasonId?.trim();
+  const matched = requested && (requested === seriesId || seasons.some((s) => s.id === requested))
+    ? requested
+    : seasons[0].id;
+
+  const [episodes, directRootEpisodes] = await Promise.all([
+    listFolderEpisodes(accessToken, matched, fetchFn),
+    matched !== seriesId && !requested
+      ? listFolderEpisodes(accessToken, seriesId, fetchFn).catch(() => [])
+      : Promise.resolve([]),
+  ]);
+
+  if (directRootEpisodes.length > 0 && !seasons.some((s) => s.id === seriesId)) {
+    seasons.push({ id: seriesId, name: "Episode Lainnya" });
+  }
+
+  return {
+    id: seriesId,
+    seasons,
+    activeSeasonId: matched,
+    episodes,
   };
 }
 
