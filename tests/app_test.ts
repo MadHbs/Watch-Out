@@ -25,6 +25,7 @@ import {
 } from "../src/drive.ts";
 import { RoomStore } from "../src/rooms.ts";
 import { createHandler, resolveRedisConfig } from "../src/server.ts";
+import { clearTmdbMemoryCache, lookupTmdbMetadata, parseMediaQuery } from "../src/tmdb.ts";
 
 function assertEquals<T>(actual: T, expected: T): void {
   if (actual !== expected) {
@@ -1885,4 +1886,109 @@ Deno.test("Drive series folders group into Series -> Seasons -> Episodes with na
   assertEquals(moviesRes.files.length, 1);
   assertEquals(moviesRes.totalCount, 1);
   assertStringIncludes(moviesQuery, "'1FilmRootFolder' in parents or '1Film2RootFolder' in parents");
+});
+
+Deno.test("TMDB parser, Bearer/v3 lookup, English overview fallback, and /api/metadata/lookup work", async () => {
+  clearTmdbMemoryCache();
+  const q1 = parseMediaQuery("Interstellar.2014.IMAX.1080p.BluRay.x264.mp4");
+  assertEquals(q1.title, "Interstellar");
+  assertEquals(q1.year, 2014);
+
+  const q2 = parseMediaQuery("Lk21 De-Harry Potter and the Deathly Hallows Part 2 (2011).mp4");
+  assertEquals(q2.title, "Harry Potter and the Deathly Hallows Part 2");
+  assertEquals(q2.year, 2011);
+
+  const q3 = parseMediaQuery("2001 A Space Odyssey (1968).mp4");
+  assertEquals(q3.title, "2001 A Space Odyssey");
+  assertEquals(q3.year, 1968);
+
+  const seenAuths: string[] = [];
+  const mockTmdbFetch: typeof fetch = (input, init) => {
+    const url = new URL(String(input));
+    const auth = new Headers(init?.headers).get("authorization") ?? "";
+    if (auth) seenAuths.push(auth);
+    if (url.pathname === "/3/search/movie") {
+      return Promise.resolve(
+        Response.json({
+          results: [{
+            id: 157336,
+            title: "Interstellar",
+            release_date: "2014-11-05",
+            vote_average: 8.44,
+            overview: "",
+            genre_ids: [12, 18, 878],
+            poster_path: "/poster.jpg",
+            backdrop_path: "/backdrop.jpg",
+          }],
+        }),
+      );
+    }
+    if (url.pathname === "/3/movie/157336") {
+      return Promise.resolve(Response.json({ overview: "A team of explorers travel through a wormhole in space." }));
+    }
+    if (url.pathname === "/3/search/tv") {
+      return Promise.resolve(
+        Response.json({
+          results: [{
+            id: 1396,
+            name: "Breaking Bad",
+            first_air_date: "2008-01-20",
+            vote_average: 8.91,
+            overview: "Seorang guru kimia membuat metamfetamin demi keluarganya.",
+            genre_ids: [18, 80],
+            poster_path: "/bb-poster.jpg",
+            backdrop_path: "/bb-bg.jpg",
+          }],
+        }),
+      );
+    }
+    return Promise.resolve(Response.json({ results: [] }));
+  };
+
+  const bearer = "eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJ0ZXN0In0.sig";
+  const movieMeta = await lookupTmdbMetadata("Interstellar.2014.1080p.mp4", "movie", bearer, mockTmdbFetch);
+  assertEquals(movieMeta?.title, "Interstellar");
+  assertEquals(movieMeta?.year, "2014");
+  assertEquals(movieMeta?.rating, 8.4);
+  assertEquals(movieMeta?.overview, "A team of explorers travel through a wormhole in space.");
+  assertEquals(movieMeta?.genres.join(","), "Petualangan,Drama,Sci-Fi");
+  assertEquals(movieMeta?.cardImageUrl, "https://image.tmdb.org/t/p/w780/backdrop.jpg");
+  assertEquals(seenAuths[0], `Bearer ${bearer}`);
+
+  // Test HTTP endpoint auth & batch response
+  const sessions = new SessionStore({
+    clientId: "cid",
+    clientSecret: "csec",
+    sessionSecret: "tmdb-test-secret-1234567890",
+    appUsers: parseAppUsers("Jihan:pass-j"),
+  });
+  const handler = createHandler({
+    sessions,
+    rooms: new RoomStore(),
+    fetchFn: mockTmdbFetch,
+    tmdbToken: bearer,
+  });
+
+  assertEquals(
+    (await handler(new Request("http://localhost/api/metadata/lookup", { method: "POST", body: "{}" }))).status,
+    401,
+  );
+  const appCookie = (await sessions.createAppCookie("Jihan")).split(";")[0];
+  const res = await handler(
+    new Request("http://localhost/api/metadata/lookup", {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: appCookie },
+      body: JSON.stringify({
+        items: [
+          { id: "m1", name: "Interstellar.2014.1080p.mp4", kind: "movie" },
+          { id: "s1", name: "Breaking Bad", kind: "tv" },
+        ],
+      }),
+    }),
+  );
+  assertEquals(res.status, 200);
+  const data = await res.json() as { metadata: Record<string, { rating?: number; overview?: string }> };
+  assertEquals(data.metadata.m1.rating, 8.4);
+  assertEquals(data.metadata.s1.rating, 8.9);
+  assertStringIncludes(data.metadata.s1.overview ?? "", "guru kimia");
 });

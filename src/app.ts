@@ -19,6 +19,7 @@ import {
 } from "./drive.ts";
 import { authorizeRoomAccess, type QueueItem, type Room } from "./rooms.ts";
 import { APP_LOGO_PNG, renderAppIconPng, SERVICE_WORKER_JS, WEB_MANIFEST } from "./pwa.ts";
+import { lookupTmdbBatch, type MetadataLookupInput } from "./tmdb.ts";
 import { renderErrorPage, renderHomePage, renderRoomPage } from "./ui.ts";
 
 export interface ActiveRoomSummary {
@@ -49,6 +50,7 @@ export interface AppDeps {
   sessions: SessionStore;
   rooms: RoomBackend;
   fetchFn?: typeof fetch;
+  tmdbToken?: string;
   videoProxy?: { url?: string; secret: string };
   maxStreamChunkBytes?: number;
   onSessionTokenUpdated?: (room: Room) => Promise<void> | void;
@@ -162,6 +164,7 @@ export async function handleVideoTicketRequest(
 /** Creates a runtime-agnostic Web Standard HTTP/WS request handler for Watch-Out. */
 export function createAppHandler(deps: AppDeps): (req: Request) => Promise<Response> {
   const fetchFn = deps.fetchFn ?? fetch;
+  const tmdbToken = deps.tmdbToken?.trim() ?? "";
   const proxyUrl = deps.videoProxy?.url?.trim().replace(/\/+$/, "") ?? "";
   const proxySecret = deps.videoProxy?.secret?.trim() ?? "";
   const videoProxy = proxySecret ? { url: proxyUrl, secret: proxySecret } : null;
@@ -267,6 +270,7 @@ export function createAppHandler(deps: AppDeps): (req: Request) => Promise<Respo
             : (googleSession ? { name: googleSession.name } : null),
           sharedDriveMode,
           driveLabel: sharedDriveMode ? deps.sessions.getDriveLabel() : undefined,
+          tmdbEnabled: Boolean(tmdbToken),
         }),
         { headers: { "content-type": "text/html; charset=utf-8" } },
       );
@@ -434,6 +438,28 @@ export function createAppHandler(deps: AppDeps): (req: Request) => Promise<Respo
         const message = err instanceof Error ? err.message : "Gagal memuat daftar episode series.";
         return Response.json({ error: message }, { status: 400 });
       }
+    }
+
+    if (req.method === "POST" && pathname === "/api/metadata/lookup") {
+      const appUser = await deps.sessions.getAppUser(req);
+      if (!appUser) {
+        return Response.json({ error: "Silakan login terlebih dahulu." }, { status: 401 });
+      }
+      if (!tmdbToken) {
+        return Response.json({ metadata: {} });
+      }
+      let body: { items?: MetadataLookupInput[] };
+      try {
+        body = await req.json();
+      } catch {
+        return Response.json({ error: "Payload tidak valid." }, { status: 400 });
+      }
+      const items = Array.isArray(body.items) ? body.items : [];
+      const metadata = await lookupTmdbBatch(items, tmdbToken, fetchFn);
+      return Response.json(
+        { metadata },
+        { headers: { "cache-control": "private, max-age=3600" } },
+      );
     }
 
     if (req.method === "GET" && pathname === "/api/rooms") {

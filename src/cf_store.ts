@@ -58,6 +58,8 @@ export interface CfWorkerEnv {
   GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY?: string;
   GOOGLE_DRIVE_FOLDER_ID?: string;
   GOOGLE_DRIVE_LABEL?: string;
+  TMDB_API_KEY?: string;
+  TMDB_ACCESS_TOKEN?: string;
   SESSION_SECRET?: string;
   APP_USERS?: string;
   APP_USERNAME?: string;
@@ -674,6 +676,7 @@ export function createCloudflareHandler(
     sessions,
     rooms: workerBackend,
     fetchFn,
+    tmdbToken: env.TMDB_API_KEY?.trim() || env.TMDB_ACCESS_TOKEN?.trim() || undefined,
     videoProxy,
     maxStreamChunkBytes: WORKER_CHUNK_BYTES,
   });

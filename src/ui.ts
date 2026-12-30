@@ -729,6 +729,7 @@ export function renderHomePage(opts: {
   googleUser: { name: string } | null;
   sharedDriveMode?: boolean;
   driveLabel?: string;
+  tmdbEnabled?: boolean;
 }): string {
   const isShared = Boolean(opts.sharedDriveMode);
   const driveLabel = opts.driveLabel || opts.googleUser?.name || "watchoutadmin@gmail.com";
@@ -865,6 +866,8 @@ export function renderHomePage(opts: {
                   ? `<span>Katalog Admin</span><span class="nf-drive-account mono">${escHtml(driveLabel)}</span>`
                   : `<span>${opts.googleUser ? `Google Drive: ${escHtml(opts.googleUser.name)}` : "Google Drive belum terhubung"}</span>`}
               </span>
+              <span id="spotlight-rating" class="nf-rating-pill mono" style="display:none;"></span>
+              <span id="spotlight-genre" class="nf-meta-pill" style="display:none;"></span>
               <span id="spotlight-meta" class="nf-meta-pill mono" style="display:none;"></span>
             </div>
 
@@ -1033,8 +1036,13 @@ export function renderHomePage(opts: {
             <div class="series-modal-scrim" aria-hidden="true"></div>
             <div class="series-modal-hero-inner">
               <div style="min-width:0;">
-                <span class="tag tag-crimson mono">SERIES</span>
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                  <span class="tag tag-crimson mono">SERIES</span>
+                  <span id="series-modal-rating" class="nf-rating-pill mono" style="display:none;"></span>
+                  <span id="series-modal-genre" class="nf-meta-pill" style="display:none;"></span>
+                </div>
                 <h2 id="series-modal-title" class="series-modal-title">Series</h2>
+                <p id="series-modal-overview" class="series-modal-overview" style="display:none;"></p>
                 <div id="series-modal-status" class="muted" style="font-size:13px; margin-top:4px;" aria-live="polite"></div>
               </div>
               <button id="close-series-modal-btn" class="btn btn-ghost" type="button" style="flex-shrink:0;">Tutup</button>
@@ -1056,6 +1064,7 @@ export function renderHomePage(opts: {
       <script>
         const HAS_GOOGLE = ${hasCatalog};
         const SHARED_DRIVE = ${isShared};
+        const TMDB_ENABLED = ${Boolean(opts.tmdbEnabled)};
         const DRIVE_LABEL = ${safeJson(driveLabel)};
         const reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
         const headerEl = document.querySelector(".app-header");
@@ -1084,6 +1093,8 @@ export function renderHomePage(opts: {
         const spotTitle = document.getElementById("spotlight-title");
         const spotDesc = document.getElementById("spotlight-desc");
         const spotMeta = document.getElementById("spotlight-meta");
+        const spotRating = document.getElementById("spotlight-rating");
+        const spotGenre = document.getElementById("spotlight-genre");
         const spotBg = document.getElementById("spotlight-bg");
         const roomsListEl = document.getElementById("rooms-list");
         const roomsStatusEl = document.getElementById("rooms-status");
@@ -1113,6 +1124,9 @@ export function renderHomePage(opts: {
         const seriesModalCard = seriesModal ? seriesModal.querySelector(".series-modal-card") : null;
         const seriesModalBg = document.getElementById("series-modal-bg");
         const seriesModalTitle = document.getElementById("series-modal-title");
+        const seriesModalRating = document.getElementById("series-modal-rating");
+        const seriesModalGenre = document.getElementById("series-modal-genre");
+        const seriesModalOverview = document.getElementById("series-modal-overview");
         const seriesModalStatus = document.getElementById("series-modal-status");
         const seriesModalErr = document.getElementById("series-modal-err");
         const closeSeriesModalBtn = document.getElementById("close-series-modal-btn");
@@ -1126,6 +1140,254 @@ export function renderHomePage(opts: {
         let cachedSeriesList = [];
         const seriesDetailCache = new Map();
         let activeSeriesItem = null;
+        const TMDB_STORAGE_KEY = "wo_tmdb_cache_v1";
+        const TMDB_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+        const tmdbMap = new Map();
+        const tmdbPending = new Set();
+
+        (function loadTmdbStorage() {
+          if (!TMDB_ENABLED) return;
+          try {
+            const raw = JSON.parse(localStorage.getItem(TMDB_STORAGE_KEY) || "null");
+            if (!raw || typeof raw !== "object") return;
+            const now = Date.now();
+            for (const [k, entry] of Object.entries(raw)) {
+              if (entry && typeof entry.t === "number" && now - entry.t < TMDB_CACHE_TTL_MS) {
+                tmdbMap.set(k, entry.v ?? null);
+              }
+            }
+          } catch {}
+        })();
+
+        function saveTmdbStorage() {
+          if (!TMDB_ENABLED) return;
+          try {
+            const out = {};
+            const now = Date.now();
+            let count = 0;
+            for (const [k, v] of tmdbMap.entries()) {
+              out[k] = { v, t: now };
+              if (++count >= 250) break;
+            }
+            localStorage.setItem(TMDB_STORAGE_KEY, JSON.stringify(out));
+          } catch {}
+        }
+
+        function getTmdbMeta(id) {
+          return tmdbMap.get(id) || null;
+        }
+
+        function applyTmdbToHero(v, animateBg = false) {
+          if (!v) return;
+          const meta = getTmdbMeta(v.id);
+          const metaStr = [fmtDuration(v.videoMediaMetadata?.durationMillis), fmtBytes(v.size)].filter(Boolean).join(" | ") || v.mimeType;
+          const displayTitle = (meta && meta.title) || cleanTitle(v.name);
+
+          spotTitle.textContent = displayTitle;
+          spotTitle.title = v.name;
+          spotDesc.textContent = (meta && meta.overview)
+            ? meta.overview
+            : "Siap ditonton bareng secara sinkron. Tekan Buat Room Privat lalu bagikan link undangannya.";
+          spotMeta.textContent = metaStr;
+          spotMeta.style.display = "inline-flex";
+
+          if (spotRating) {
+            if (meta && typeof meta.rating === "number" && meta.rating > 0) {
+              spotRating.textContent = "★ " + meta.rating.toFixed(1);
+              spotRating.style.display = "inline-flex";
+            } else {
+              spotRating.style.display = "none";
+            }
+          }
+          if (spotGenre) {
+            const gText = [meta && meta.year, meta && Array.isArray(meta.genres) ? meta.genres.slice(0, 2).join(", ") : ""].filter(Boolean).join(" | ");
+            if (gText) {
+              spotGenre.textContent = gText;
+              spotGenre.style.display = "inline-flex";
+            } else {
+              spotGenre.style.display = "none";
+            }
+          }
+
+          const preferredBg = (meta && (meta.backdropUrl || meta.posterUrl)) ||
+            (v.thumbnailLink ? v.thumbnailLink.replace(/=s\\d+/, "=s1280") : "");
+          if (preferredBg) {
+            if (spotBg.src !== preferredBg) {
+              spotBg.src = preferredBg;
+              spotBg.onerror = () => {
+                if (v.thumbnailLink && spotBg.src !== v.thumbnailLink) spotBg.src = v.thumbnailLink;
+              };
+              if (animateBg && window.gsap && !reducedMotion) {
+                window.gsap.fromTo(spotBg, { scale: 1.04, opacity: 0.25 }, { scale: 1, opacity: 0.72, duration: 0.65, ease: "power2.out", overwrite: "auto" });
+              }
+            }
+            spotBg.style.display = "block";
+            spotBg.style.opacity = "0.72";
+          } else {
+            spotBg.style.display = "none";
+            spotBg.style.opacity = "0";
+          }
+        }
+
+        function applyTmdbToCardEl(card, meta, item, isSeriesCard) {
+          if (!card || !meta) return;
+          const media = card.querySelector(".nf-card-media");
+          const imgUrl = meta.cardImageUrl || meta.posterUrl;
+          if (media && imgUrl) {
+            let img = media.querySelector("img");
+            if (!img) {
+              img = document.createElement("img");
+              img.width = 360;
+              img.height = 202;
+              img.alt = meta.title || cleanTitle(item.name);
+              img.referrerPolicy = "no-referrer";
+              img.loading = "lazy";
+              const mono = media.querySelector(".nf-series-monogram");
+              if (mono) mono.remove();
+              media.classList.remove("is-empty", "is-poster-fallback");
+              media.prepend(img);
+            }
+            if (img.src !== imgUrl) {
+              img.src = imgUrl;
+              if (!meta.backdropUrl && meta.posterUrl) img.style.objectPosition = "center 20%";
+              if (window.gsap && !reducedMotion) {
+                window.gsap.fromTo(img, { autoAlpha: 0.25 }, { autoAlpha: 1, duration: 0.36, ease: "power2.out", overwrite: "auto" });
+              }
+            }
+          }
+
+          const ratingEl = card.querySelector(".nf-rating-badge");
+          if (ratingEl && typeof meta.rating === "number" && meta.rating > 0) {
+            ratingEl.textContent = "★ " + meta.rating.toFixed(1);
+            ratingEl.style.display = "inline-flex";
+            if (window.gsap && !reducedMotion) {
+              window.gsap.fromTo(ratingEl, { scale: 0.86, autoAlpha: 0 }, { scale: 1, autoAlpha: 1, duration: 0.28, ease: "back.out(1.6)", overwrite: "auto", clearProps: "transform" });
+            }
+          }
+
+          const titleEl = card.querySelector(".nf-card-title");
+          if (titleEl && meta.title) {
+            titleEl.textContent = meta.title;
+          }
+
+          const metaEl = card.querySelector(".nf-card-meta");
+          if (metaEl) {
+            const parts = [meta.year, Array.isArray(meta.genres) ? meta.genres.slice(0, 2).join(", ") : ""].filter(Boolean);
+            if (parts.length) metaEl.textContent = parts.join(" | ");
+            else if (isSeriesCard) metaEl.textContent = "Pilih Season & Episode";
+          }
+
+          const overviewEl = card.querySelector(".nf-card-overview");
+          if (overviewEl && meta.overview) {
+            overviewEl.textContent = meta.overview;
+            overviewEl.style.display = "-webkit-box";
+            if (window.gsap && !reducedMotion) {
+              window.gsap.fromTo(overviewEl, { y: 4, autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: 0.3, ease: "power2.out", overwrite: "auto", clearProps: "transform" });
+            }
+          }
+        }
+
+        function applyTmdbToSeriesModal(series) {
+          if (!series) return;
+          const meta = getTmdbMeta(series.id);
+          if (seriesModalTitle) seriesModalTitle.textContent = (meta && meta.title) || cleanTitle(series.name);
+          if (seriesModalRating) {
+            if (meta && typeof meta.rating === "number" && meta.rating > 0) {
+              seriesModalRating.textContent = "★ " + meta.rating.toFixed(1);
+              seriesModalRating.style.display = "inline-flex";
+            } else {
+              seriesModalRating.style.display = "none";
+            }
+          }
+          if (seriesModalGenre) {
+            const gText = [meta && meta.year, meta && Array.isArray(meta.genres) ? meta.genres.slice(0, 2).join(", ") : ""].filter(Boolean).join(" | ");
+            if (gText) {
+              seriesModalGenre.textContent = gText;
+              seriesModalGenre.style.display = "inline-flex";
+            } else {
+              seriesModalGenre.style.display = "none";
+            }
+          }
+          if (seriesModalOverview) {
+            if (meta && meta.overview) {
+              seriesModalOverview.textContent = meta.overview;
+              seriesModalOverview.style.display = "-webkit-box";
+            } else {
+              seriesModalOverview.style.display = "none";
+            }
+          }
+          const bestBg = (meta && (meta.backdropUrl || meta.posterUrl)) || series.thumbnailLink || "";
+          if (bestBg) setSeriesBackdrop(bestBg);
+        }
+
+        async function hydrateTmdbItems(items, kind) {
+          if (!TMDB_ENABLED || !Array.isArray(items) || !items.length) return;
+          const itemById = new Map(items.map((it) => [it.id, it]));
+          const toFetch = [];
+
+          for (const it of items) {
+            if (tmdbMap.has(it.id)) {
+              const cached = tmdbMap.get(it.id);
+              if (cached) {
+                const sel = kind === "tv" ? '#series-grid .nf-series-card[data-tmdb-id="' + CSS.escape(it.id) + '"]' : '#catalog-rail .nf-card[data-tmdb-id="' + CSS.escape(it.id) + '"]';
+                applyTmdbToCardEl(document.querySelector(sel), cached, it, kind === "tv");
+              }
+            } else if (!tmdbPending.has(it.id)) {
+              tmdbPending.add(it.id);
+              toFetch.push({ id: it.id, name: it.name, kind });
+            }
+          }
+
+          if (selectedVideo && kind === "movie" && tmdbMap.has(selectedVideo.id)) {
+            applyTmdbToHero(selectedVideo, false);
+          }
+          if (!toFetch.length) return;
+
+          for (let i = 0; i < toFetch.length; i += 8) {
+            const batch = toFetch.slice(i, i + 8);
+            try {
+              const res = await fetch("/api/metadata/lookup", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ items: batch }),
+              });
+              if (!res.ok) continue;
+              const data = await res.json();
+              const metaRec = data && data.metadata ? data.metadata : {};
+              for (const b of batch) {
+                const meta = metaRec[b.id] ?? null;
+                tmdbMap.set(b.id, meta);
+                tmdbPending.delete(b.id);
+                if (!meta) continue;
+                const orig = itemById.get(b.id) || b;
+                const sel = kind === "tv"
+                  ? '#series-grid .nf-series-card[data-tmdb-id="' + CSS.escape(b.id) + '"]'
+                  : '#catalog-rail .nf-card[data-tmdb-id="' + CSS.escape(b.id) + '"]';
+                applyTmdbToCardEl(document.querySelector(sel), meta, orig, kind === "tv");
+                if (kind === "tv") {
+                  const ddThumb = document.querySelector('.nf-series-dd-item[data-tmdb-id="' + CSS.escape(b.id) + '"] .nf-series-dd-thumb');
+                  const thumbSrc = meta.cardImageUrl || meta.posterUrl;
+                  if (ddThumb && thumbSrc && !ddThumb.querySelector("img")) {
+                    ddThumb.textContent = "";
+                    const im = document.createElement("img");
+                    im.src = thumbSrc;
+                    im.alt = "";
+                    im.referrerPolicy = "no-referrer";
+                    ddThumb.appendChild(im);
+                  }
+                  if (activeSeriesItem && activeSeriesItem.id === b.id) {
+                    applyTmdbToSeriesModal(activeSeriesItem);
+                  }
+                } else if (selectedVideo && selectedVideo.id === b.id) {
+                  applyTmdbToHero(selectedVideo, true);
+                }
+              }
+              saveTmdbStorage();
+            } catch {
+              for (const b of batch) tmdbPending.delete(b.id);
+            }
+          }
+        }
 
         if (SHARED_DRIVE) {
           const modalTitleEl = document.getElementById("drive-modal-title");
@@ -1242,27 +1504,7 @@ export function renderHomePage(opts: {
 
         function selectVideo(v, opts = {}) {
           selectedVideo = v;
-          const metaStr = [fmtDuration(v.videoMediaMetadata?.durationMillis), fmtBytes(v.size)].filter(Boolean).join(" | ") || v.mimeType;
-          const displayTitle = cleanTitle(v.name);
-
-          spotTitle.textContent = displayTitle;
-          spotTitle.title = v.name;
-          spotDesc.textContent = "Siap ditonton bareng secara sinkron. Tekan Buat Room Privat lalu bagikan link undangannya.";
-          spotMeta.textContent = metaStr;
-          spotMeta.style.display = "inline-flex";
-
-          if (v.thumbnailLink) {
-            const hiRes = v.thumbnailLink.replace(/=s\\d+/, "=s1280");
-            spotBg.src = hiRes;
-            spotBg.onerror = () => {
-              if (spotBg.src !== v.thumbnailLink) spotBg.src = v.thumbnailLink;
-            };
-            spotBg.style.display = "block";
-            spotBg.style.opacity = "0.72";
-          } else {
-            spotBg.style.display = "none";
-            spotBg.style.opacity = "0";
-          }
+          applyTmdbToHero(v, false);
 
           heroCreateBtn.style.display = "inline-flex";
           pickBtn.classList.remove("btn-primary");
@@ -1512,22 +1754,39 @@ export function renderHomePage(opts: {
           card.className = "nf-card";
           card.setAttribute("role", "listitem");
           card.dataset.fileId = v.id;
+          card.dataset.tmdbId = v.id;
 
+          const tmdb = getTmdbMeta(v.id);
           const media = document.createElement("div");
           media.className = "nf-card-media";
-          if (v.thumbnailLink) {
+          const imgSrc = (tmdb && (tmdb.cardImageUrl || tmdb.posterUrl)) || v.thumbnailLink;
+          if (imgSrc) {
             const img = document.createElement("img");
-            img.src = v.thumbnailLink;
+            img.src = imgSrc;
             img.width = 360;
             img.height = 202;
-            img.alt = cleanTitle(v.name);
+            img.alt = (tmdb && tmdb.title) || cleanTitle(v.name);
             img.referrerPolicy = "no-referrer";
             img.loading = "lazy";
-            img.onerror = () => { img.remove(); media.classList.add("is-empty"); };
+            if (tmdb && !tmdb.backdropUrl && tmdb.posterUrl) img.style.objectPosition = "center 20%";
+            img.onerror = () => {
+              if (v.thumbnailLink && img.src !== v.thumbnailLink) img.src = v.thumbnailLink;
+              else { img.remove(); media.classList.add("is-empty"); }
+            };
             media.appendChild(img);
           } else {
             media.classList.add("is-empty");
           }
+
+          const ratingBadge = document.createElement("span");
+          ratingBadge.className = "nf-rating-badge mono";
+          if (tmdb && typeof tmdb.rating === "number" && tmdb.rating > 0) {
+            ratingBadge.textContent = "★ " + tmdb.rating.toFixed(1);
+            ratingBadge.style.display = "inline-flex";
+          } else {
+            ratingBadge.style.display = "none";
+          }
+          media.appendChild(ratingBadge);
 
           const hoverPlay = document.createElement("span");
           hoverPlay.className = "nf-card-play";
@@ -1547,12 +1806,21 @@ export function renderHomePage(opts: {
           body.className = "nf-card-body";
           const title = document.createElement("div");
           title.className = "nf-card-title";
-          title.textContent = cleanTitle(v.name);
+          title.textContent = (tmdb && tmdb.title) || cleanTitle(v.name);
           title.title = v.name;
           const meta = document.createElement("div");
           meta.className = "nf-card-meta mono";
-          meta.textContent = fmtBytes(v.size) || "Google Drive";
-          body.append(title, meta);
+          const tmdbMetaParts = tmdb ? [tmdb.year, Array.isArray(tmdb.genres) ? tmdb.genres.slice(0, 2).join(", ") : ""].filter(Boolean) : [];
+          meta.textContent = tmdbMetaParts.length ? tmdbMetaParts.join(" | ") : (fmtBytes(v.size) || "Google Drive");
+          const overview = document.createElement("div");
+          overview.className = "nf-card-overview";
+          if (tmdb && tmdb.overview) {
+            overview.textContent = tmdb.overview;
+            overview.style.display = "-webkit-box";
+          } else {
+            overview.style.display = "none";
+          }
+          body.append(title, meta, overview);
 
           card.append(media, body);
           card.addEventListener("click", () => selectVideo(v, { fromShelf: true }));
@@ -1631,6 +1899,7 @@ export function renderHomePage(opts: {
                 return card;
               });
               animateCards(addedCards);
+              hydrateTmdbItems(fresh, "movie");
               return;
             }
 
@@ -1651,6 +1920,7 @@ export function renderHomePage(opts: {
             const activeQuick = catalogQuickInput ? catalogQuickInput.value : "";
             if (activeQuick.trim()) {
               renderFilteredShelf(activeQuick);
+              hydrateTmdbItems(incoming, "movie");
               return;
             }
             const cards = incoming.map((v) => {
@@ -1665,6 +1935,7 @@ export function renderHomePage(opts: {
               }
             }
             animateCards(cards);
+            hydrateTmdbItems(incoming, "movie");
           } catch (err) {
             if (!append) {
               catalogRail.textContent = "";
@@ -1959,8 +2230,7 @@ export function renderHomePage(opts: {
           if (!seriesModal) return;
           activeSeriesItem = series;
           setSeriesMenuOpen(false, false);
-          if (seriesModalTitle) seriesModalTitle.textContent = cleanTitle(series.name);
-          setSeriesBackdrop(series.thumbnailLink || "");
+          applyTmdbToSeriesModal(series);
           if (seriesEpCount) seriesEpCount.textContent = "";
           if (seriesSeasonSelect) {
             seriesSeasonSelect.textContent = "";
@@ -1988,17 +2258,21 @@ export function renderHomePage(opts: {
           card.type = "button";
           card.className = "nf-card nf-series-card";
           card.setAttribute("role", "listitem");
+          card.dataset.tmdbId = s.id;
 
+          const tmdb = getTmdbMeta(s.id);
           const media = document.createElement("div");
           media.className = "nf-card-media nf-series-media";
-          if (s.thumbnailLink) {
+          const imgSrc = (tmdb && (tmdb.cardImageUrl || tmdb.posterUrl)) || s.thumbnailLink;
+          if (imgSrc) {
             const img = document.createElement("img");
-            img.src = s.thumbnailLink;
+            img.src = imgSrc;
             img.width = 360;
             img.height = 202;
-            img.alt = cleanTitle(s.name);
+            img.alt = (tmdb && tmdb.title) || cleanTitle(s.name);
             img.referrerPolicy = "no-referrer";
             img.loading = "lazy";
+            if (tmdb && !tmdb.backdropUrl && tmdb.posterUrl) img.style.objectPosition = "center 20%";
             img.onerror = () => { img.remove(); media.classList.add("is-poster-fallback"); };
             media.appendChild(img);
           } else {
@@ -2015,6 +2289,16 @@ export function renderHomePage(opts: {
           badge.textContent = "SERIES";
           media.appendChild(badge);
 
+          const ratingBadge = document.createElement("span");
+          ratingBadge.className = "nf-rating-badge mono";
+          if (tmdb && typeof tmdb.rating === "number" && tmdb.rating > 0) {
+            ratingBadge.textContent = "★ " + tmdb.rating.toFixed(1);
+            ratingBadge.style.display = "inline-flex";
+          } else {
+            ratingBadge.style.display = "none";
+          }
+          media.appendChild(ratingBadge);
+
           const hoverPlay = document.createElement("span");
           hoverPlay.className = "nf-card-play";
           hoverPlay.setAttribute("aria-hidden", "true");
@@ -2025,12 +2309,21 @@ export function renderHomePage(opts: {
           body.className = "nf-card-body";
           const title = document.createElement("div");
           title.className = "nf-card-title";
-          title.textContent = cleanTitle(s.name);
+          title.textContent = (tmdb && tmdb.title) || cleanTitle(s.name);
           title.title = s.name;
           const meta = document.createElement("div");
           meta.className = "nf-card-meta mono";
-          meta.textContent = "Pilih Season & Episode";
-          body.append(title, meta);
+          const tmdbMetaParts = tmdb ? [tmdb.year, Array.isArray(tmdb.genres) ? tmdb.genres.slice(0, 2).join(", ") : ""].filter(Boolean) : [];
+          meta.textContent = tmdbMetaParts.length ? tmdbMetaParts.join(" | ") : "Pilih Season & Episode";
+          const overview = document.createElement("div");
+          overview.className = "nf-card-overview";
+          if (tmdb && tmdb.overview) {
+            overview.textContent = tmdb.overview;
+            overview.style.display = "-webkit-box";
+          } else {
+            overview.style.display = "none";
+          }
+          body.append(title, meta, overview);
 
           card.append(media, body);
           card.addEventListener("click", () => openSeriesModal(s));
@@ -2065,12 +2358,15 @@ export function renderHomePage(opts: {
                 itemBtn.type = "button";
                 itemBtn.className = "nf-series-dd-item";
                 itemBtn.setAttribute("role", "option");
+                itemBtn.dataset.tmdbId = s.id;
 
+                const tmdbDd = getTmdbMeta(s.id);
+                const ddSrc = (tmdbDd && (tmdbDd.cardImageUrl || tmdbDd.posterUrl)) || s.thumbnailLink;
                 const thumb = document.createElement("span");
                 thumb.className = "nf-series-dd-thumb";
-                if (s.thumbnailLink) {
+                if (ddSrc) {
                   const img = document.createElement("img");
-                  img.src = s.thumbnailLink;
+                  img.src = ddSrc;
                   img.alt = "";
                   img.referrerPolicy = "no-referrer";
                   img.loading = "lazy";
@@ -2132,6 +2428,7 @@ export function renderHomePage(opts: {
             if (!res.ok) return;
             const data = await res.json();
             populateSeriesDropdowns(data.series || []);
+            hydrateTmdbItems(data.series || [], "tv");
           } catch {
             // Series dropdown stays hidden if Drive has no folders or fails quietly.
           }
@@ -2685,6 +2982,64 @@ export function renderHomePage(opts: {
       font-weight: 800;
       line-height: 1.16;
       color: #FFFFFF;
+    }
+    .series-modal-overview {
+      margin: 6px 0 0;
+      font-size: 13px;
+      line-height: 1.48;
+      color: #D2D5E0;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      max-width: 60ch;
+    }
+    .nf-rating-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 5px;
+      background: rgba(251, 191, 36, 0.16);
+      border: 1px solid rgba(251, 191, 36, 0.42);
+      color: #FDE68A;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .nf-rating-badge {
+      position: absolute;
+      right: 7px;
+      top: 7px;
+      z-index: 2;
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: rgba(8, 8, 12, 0.84);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1px solid rgba(251, 191, 36, 0.42);
+      color: #FCD34D;
+      font-size: 11px;
+      font-weight: 700;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+    }
+    .nf-card-overview {
+      margin-top: 2px;
+      font-size: 12px;
+      line-height: 1.42;
+      color: var(--muted);
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .nf-hero-desc {
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
     }
     .series-season-bar {
       padding: 12px 18px;

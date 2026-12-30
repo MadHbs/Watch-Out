@@ -78,6 +78,7 @@ if (import.meta.main) {
       fetch,
       config.sessionSecret,
     ),
+    tmdbToken: Deno.env.get("TMDB_API_KEY")?.trim() || Deno.env.get("TMDB_ACCESS_TOKEN")?.trim() || undefined,
     videoProxy: videoProxyUrl ? { url: videoProxyUrl, secret: videoProxySecret } : undefined,
   });
   if (isDenoDeploy && !Deno.env.get("PORT")) {
