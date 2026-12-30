@@ -1858,4 +1858,31 @@ Deno.test("Drive series folders group into Series -> Seasons -> Episodes with na
   };
   const unwrappedSeries = await listDriveSeries("tok", {}, rootUnwrapFetch);
   assertEquals(unwrappedSeries.map((s) => s.name).join(","), "Dark,Loki");
+
+  // moviesOnly scopes video query strictly to root film/film2 container folders (excluding nested series episodes).
+  let moviesQuery = "";
+  const moviesOnlyFetch: typeof fetch = (input) => {
+    const q = new URL(String(input)).searchParams.get("q") ?? "";
+    if (q.includes("application/vnd.google-apps.folder")) {
+      return Promise.resolve(
+        Response.json({
+          files: [
+            { id: "1FilmRootFolder", name: "film", mimeType: "application/vnd.google-apps.folder", parents: ["0MyDrive"] },
+            { id: "1Film2RootFolder", name: "film2", mimeType: "application/vnd.google-apps.folder", parents: ["0MyDrive"] },
+            { id: "1SeriesDarkId123", name: "Dark", mimeType: "application/vnd.google-apps.folder", parents: ["1FilmRootFolder"] },
+          ],
+        }),
+      );
+    }
+    moviesQuery = q;
+    return Promise.resolve(
+      Response.json({
+        files: [{ id: "m1", name: "Interstellar.mp4", mimeType: "video/mp4" }],
+      }),
+    );
+  };
+  const moviesRes = await listDriveVideos("tok", { moviesOnly: true, includeTotal: true }, moviesOnlyFetch);
+  assertEquals(moviesRes.files.length, 1);
+  assertEquals(moviesRes.totalCount, 1);
+  assertStringIncludes(moviesQuery, "'1FilmRootFolder' in parents or '1Film2RootFolder' in parents");
 });

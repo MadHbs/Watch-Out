@@ -327,6 +327,7 @@ export function createAppHandler(deps: AppDeps): (req: Request) => Promise<Respo
       }
       const q = url.searchParams.get("q") ?? undefined;
       const pageToken = url.searchParams.get("pageToken") ?? undefined;
+      const moviesOnly = url.searchParams.get("scope") === "movies";
       const folderId = deps.sessions.getDriveFolderId();
 
       let token = await deps.sessions.getValidAccessToken(session, false, fetchFn);
@@ -338,13 +339,17 @@ export function createAppHandler(deps: AppDeps): (req: Request) => Promise<Respo
       }
       const includeTotal = !pageToken;
       try {
-        return Response.json(await listDriveVideos(token, { q, pageToken, folderId, includeTotal }, fetchFn));
+        return Response.json(
+          await listDriveVideos(token, { q, pageToken, folderId, includeTotal, moviesOnly }, fetchFn),
+        );
       } catch (err) {
         if (err instanceof DriveApiError && err.status === 401) {
           token = await deps.sessions.getValidAccessToken(session, true, fetchFn);
           if (token) {
             try {
-              return Response.json(await listDriveVideos(token, { q, pageToken, folderId, includeTotal }, fetchFn));
+              return Response.json(
+                await listDriveVideos(token, { q, pageToken, folderId, includeTotal, moviesOnly }, fetchFn),
+              );
             } catch (retryErr) {
               const msg = retryErr instanceof Error ? retryErr.message : "Gagal memuat Drive.";
               return Response.json({ error: msg }, { status: 400 });

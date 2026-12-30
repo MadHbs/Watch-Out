@@ -225,20 +225,58 @@ async function countDriveVideos(
   return seenIds.size;
 }
 
-/** Lists video files and video shortcuts from Google Drive (optionally scoped to a folder). */
+/** Resolves root movie-container folder IDs (e.g. configured folderId or top-level "film"/"film2" folders). */
+async function resolveRootMovieFolderIds(
+  accessToken: string,
+  configuredFolderId: string | undefined,
+  fetchFn: typeof fetch,
+): Promise<string[]> {
+  if (configuredFolderId) {
+    const ids = new Set<string>([configuredFolderId]);
+    const children = await listChildFolders(accessToken, configuredFolderId, fetchFn).catch(() => []);
+    for (const child of children) {
+      if (CONTAINER_FOLDER_RE.test(child.name.trim()) && !/^(series|serial|tv\s*series|tv\s*shows?)$/i.test(child.name.trim())) {
+        ids.add(child.id);
+      }
+    }
+    return Array.from(ids);
+  }
+
+  const allFolders = await listChildFolders(accessToken, undefined, fetchFn).catch(() => []);
+  const folderIds = new Set(allFolders.map((f) => f.id));
+  const topLevel = allFolders.filter((f) => !f.parents?.some((p) => folderIds.has(p)));
+  const movieRoots = topLevel.filter(
+    (f) =>
+      CONTAINER_FOLDER_RE.test(f.name.trim()) &&
+      !/^(series|serial|tv\s*series|tv\s*shows?)$/i.test(f.name.trim()),
+  );
+  return movieRoots.map((f) => f.id);
+}
+
+/** Lists video files and video shortcuts from Google Drive (optionally scoped to root non-nested movies). */
 export async function listDriveVideos(
   accessToken: string,
-  opts: { q?: string; pageToken?: string; folderId?: string; includeTotal?: boolean } = {},
+  opts: { q?: string; pageToken?: string; folderId?: string; includeTotal?: boolean; moviesOnly?: boolean } = {},
   fetchFn: typeof fetch = fetch,
 ): Promise<{ files: DriveVideoItem[]; nextPageToken?: string; totalCount?: number }> {
   const parts = [
     `(mimeType contains 'video/' or mimeType = '${SHORTCUT_MIME}')`,
     "trashed = false",
   ];
-  const folderId = opts.folderId?.trim().replace(/\\/g, "\\\\").replace(/'/g, "\\'");
-  if (folderId) {
-    parts.push(`'${folderId}' in parents`);
+  let parentIds: string[] = [];
+  if (opts.moviesOnly) {
+    parentIds = await resolveRootMovieFolderIds(accessToken, opts.folderId, fetchFn);
+  } else if (opts.folderId?.trim()) {
+    parentIds = [opts.folderId.trim()];
   }
+
+  if (parentIds.length === 1) {
+    parts.push(`'${escapeDriveQueryValue(parentIds[0])}' in parents`);
+  } else if (parentIds.length > 1) {
+    const parentExpr = parentIds.map((id) => `'${escapeDriveQueryValue(id)}' in parents`).join(" or ");
+    parts.push(`(${parentExpr})`);
+  }
+
   const search = opts.q?.trim().replace(/\\/g, "\\\\").replace(/'/g, "\\'");
   if (search) {
     parts.push(`name contains '${search}'`);

@@ -952,11 +952,11 @@ export function renderHomePage(opts: {
         </section>
 
         ${hasCatalog
-          ? `<section id="catalog-section" class="nf-section js-section">
+          ? `<section id="series-section" class="nf-section js-section" style="display:none;">
               <div class="nf-row-head nf-catalog-head">
                 <div class="nf-row-title-wrap">
-                  <h2 class="nf-row-title">${isShared ? "Katalog Film" : "Koleksi Google Drive"}</h2>
-                  <span id="catalog-count" class="nf-row-count mono"></span>
+                  <h2 class="nf-row-title">Series</h2>
+                  <span id="series-count" class="nf-row-count mono"></span>
                 </div>
                 <div class="nf-catalog-controls">
                   <div id="series-menu-wrap" class="nf-series-wrap" style="display:none;">
@@ -965,7 +965,7 @@ export function renderHomePage(opts: {
                         <rect x="2" y="3" width="12" height="10" rx="2" />
                         <path d="M5 1.5h6M6.5 6.5l3 1.5-3 1.5v-3z" fill="currentColor" stroke="none" />
                       </svg>
-                      <span>Series</span>
+                      <span>Pilih Series</span>
                       <span id="series-menu-count" class="nf-series-count mono"></span>
                       <svg class="nf-series-caret" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                         <path d="M4 6l4 4 4-4" />
@@ -979,13 +979,25 @@ export function renderHomePage(opts: {
                       <div id="series-menu-list" class="nf-series-dd-list"></div>
                     </div>
                   </div>
+                </div>
+              </div>
+              <div id="series-grid" class="nf-rail" role="list" aria-label="Daftar Series"></div>
+            </section>
+
+            <section id="catalog-section" class="nf-section js-section">
+              <div class="nf-row-head nf-catalog-head">
+                <div class="nf-row-title-wrap">
+                  <h2 class="nf-row-title">Movies</h2>
+                  <span id="catalog-count" class="nf-row-count mono"></span>
+                </div>
+                <div class="nf-catalog-controls">
                   <form id="catalog-quick-form" class="nf-quick-search" role="search">
-                    <label class="sr-only" for="catalog-quick-search">Filter cepat judul film</label>
+                    <label class="sr-only" for="catalog-quick-search">Filter cepat judul movies</label>
                     <svg class="nf-quick-search-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
                       <circle cx="7" cy="7" r="4.5" />
                       <path d="M10.5 10.5L14 14" />
                     </svg>
-                    <input id="catalog-quick-search" class="nf-quick-input" type="search" enterkeyhint="search" placeholder="Filter judul..." autocomplete="off" />
+                    <input id="catalog-quick-search" class="nf-quick-input" type="search" enterkeyhint="search" placeholder="Filter judul movies..." autocomplete="off" />
                     <button id="catalog-quick-clear" class="nf-quick-clear" type="button" aria-label="Hapus filter">×</button>
                   </form>
                   <button id="catalog-refresh-btn" class="btn btn-icon btn-ghost" type="button" aria-label="Muat ulang katalog film" title="Muat ulang katalog">
@@ -996,7 +1008,7 @@ export function renderHomePage(opts: {
                   <button id="open-catalog-btn" class="btn btn-ghost" type="button" style="min-height:40px; padding:8px 14px; font-size:13px;">Cari Drive</button>
                 </div>
               </div>
-              <div id="catalog-rail" class="nf-rail" role="list" aria-label="Daftar film"></div>
+              <div id="catalog-rail" class="nf-rail" role="list" aria-label="Daftar Movies"></div>
               <div id="catalog-empty" class="nf-row-empty" style="display:none;"></div>
               <div id="catalog-more-wrap" class="nf-more-wrap" style="display:none;">
                 <button id="catalog-more-btn" class="btn btn-ghost" type="button">Muat Lebih Banyak</button>
@@ -1089,6 +1101,9 @@ export function renderHomePage(opts: {
         const catalogMoreBtn = document.getElementById("catalog-more-btn");
         const catalogSentinel = document.getElementById("catalog-sentinel");
         const openCatalogBtn = document.getElementById("open-catalog-btn");
+        const seriesSection = document.getElementById("series-section");
+        const seriesCountEl = document.getElementById("series-count");
+        const seriesGrid = document.getElementById("series-grid");
         const seriesMenuWrap = document.getElementById("series-menu-wrap");
         const seriesMenuBtn = document.getElementById("series-menu-btn");
         const seriesMenuCount = document.getElementById("series-menu-count");
@@ -1587,10 +1602,9 @@ export function renderHomePage(opts: {
             }
           }
           try {
-            const params = new URLSearchParams();
+            const params = new URLSearchParams({ scope: "movies" });
             if (append && cachedInitialNextToken) params.set("pageToken", cachedInitialNextToken);
-            const qStr = params.toString();
-            const res = await fetch("/api/drive/videos" + (qStr ? "?" + qStr : ""));
+            const res = await fetch("/api/drive/videos?" + params.toString());
             if (res.status === 401 && !SHARED_DRIVE) {
               if (!append) {
                 catalogRail.textContent = "";
@@ -1685,7 +1699,13 @@ export function renderHomePage(opts: {
         pickBtn.addEventListener("click", () => openDrivePicker(""));
         if (headerSearchBtn) headerSearchBtn.addEventListener("click", () => openDrivePicker(""));
         if (openCatalogBtn) openCatalogBtn.addEventListener("click", () => openDrivePicker(""));
-        if (catalogRefreshBtn) catalogRefreshBtn.addEventListener("click", () => loadHomeCatalog(true));
+        if (catalogRefreshBtn) {
+          catalogRefreshBtn.addEventListener("click", () => {
+            seriesDetailCache.clear();
+            loadHomeCatalog(true);
+            loadHomeSeries();
+          });
+        }
         if (catalogQuickInput) {
           catalogQuickInput.addEventListener("input", () => {
             if (catalogQuickClear) {
@@ -1963,8 +1983,77 @@ export function renderHomePage(opts: {
           loadSeriesEpisodesIntoModal(series, undefined);
         }
 
+        function renderSeriesCard(s) {
+          const card = document.createElement("button");
+          card.type = "button";
+          card.className = "nf-card nf-series-card";
+          card.setAttribute("role", "listitem");
+
+          const media = document.createElement("div");
+          media.className = "nf-card-media nf-series-media";
+          if (s.thumbnailLink) {
+            const img = document.createElement("img");
+            img.src = s.thumbnailLink;
+            img.width = 360;
+            img.height = 202;
+            img.alt = cleanTitle(s.name);
+            img.referrerPolicy = "no-referrer";
+            img.loading = "lazy";
+            img.onerror = () => { img.remove(); media.classList.add("is-poster-fallback"); };
+            media.appendChild(img);
+          } else {
+            media.classList.add("is-poster-fallback");
+            const mono = document.createElement("span");
+            mono.className = "nf-series-monogram";
+            mono.setAttribute("aria-hidden", "true");
+            mono.textContent = cleanTitle(s.name).slice(0, 2).toUpperCase();
+            media.appendChild(mono);
+          }
+
+          const badge = document.createElement("span");
+          badge.className = "nf-series-badge mono";
+          badge.textContent = "SERIES";
+          media.appendChild(badge);
+
+          const hoverPlay = document.createElement("span");
+          hoverPlay.className = "nf-card-play";
+          hoverPlay.setAttribute("aria-hidden", "true");
+          hoverPlay.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M4 2.5v11l9-5.5-9-5.5z" /></svg>';
+          media.appendChild(hoverPlay);
+
+          const body = document.createElement("div");
+          body.className = "nf-card-body";
+          const title = document.createElement("div");
+          title.className = "nf-card-title";
+          title.textContent = cleanTitle(s.name);
+          title.title = s.name;
+          const meta = document.createElement("div");
+          meta.className = "nf-card-meta mono";
+          meta.textContent = "Pilih Season & Episode";
+          body.append(title, meta);
+
+          card.append(media, body);
+          card.addEventListener("click", () => openSeriesModal(s));
+          return card;
+        }
+
         function populateSeriesDropdowns(seriesList) {
           cachedSeriesList = Array.isArray(seriesList) ? seriesList : [];
+          if (seriesSection && seriesGrid) {
+            if (!cachedSeriesList.length) {
+              seriesSection.style.display = "none";
+            } else {
+              if (seriesCountEl) seriesCountEl.textContent = cachedSeriesList.length + " series";
+              seriesGrid.textContent = "";
+              const cards = cachedSeriesList.map((s) => {
+                const c = renderSeriesCard(s);
+                seriesGrid.appendChild(c);
+                return c;
+              });
+              seriesSection.style.display = "grid";
+              animateCards(cards);
+            }
+          }
           if (seriesMenuWrap && seriesMenuList && seriesMenuCount) {
             if (!cachedSeriesList.length) {
               seriesMenuWrap.style.display = "none";
@@ -2444,7 +2533,7 @@ export function renderHomePage(opts: {
     .nf-series-dropdown {
       position: absolute;
       top: calc(100% + 8px);
-      left: 0;
+      right: 0;
       z-index: 45;
       width: min(310px, calc(100vw - 32px));
       border-radius: var(--radius-md);
@@ -2452,6 +2541,33 @@ export function renderHomePage(opts: {
       display: grid;
       gap: 8px;
       will-change: transform, opacity;
+    }
+    .nf-series-media.is-poster-fallback {
+      background:
+        radial-gradient(circle at 75% 22%, rgba(229, 9, 20, 0.34) 0%, rgba(92, 10, 20, 0.16) 46%, rgba(18, 18, 25, 0) 74%),
+        linear-gradient(140deg, #251319 0%, #14141D 70%);
+      display: grid;
+      place-items: center;
+    }
+    .nf-series-monogram {
+      font-size: 32px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      color: rgba(255, 255, 255, 0.24);
+      user-select: none;
+    }
+    .nf-series-badge {
+      position: absolute;
+      left: 8px;
+      top: 8px;
+      padding: 2px 7px;
+      border-radius: 5px;
+      background: rgba(229, 9, 20, 0.9);
+      color: #FFFFFF;
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
     }
     .nf-series-dropdown[hidden] { display: none; }
     .nf-series-dd-head {
