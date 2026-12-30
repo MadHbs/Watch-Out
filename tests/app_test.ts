@@ -1837,4 +1837,25 @@ Deno.test("Drive series folders group into Series -> Seasons -> Episodes with na
   const body = await apiDetail.json() as { activeSeasonId: string; episodes: Array<{ id: string }> };
   assertEquals(body.activeSeasonId, "1Season2Id123456");
   assertEquals(body.episodes[0].id, "s2ep1");
+
+  // Unset folderId: "film" & "film2" act as root containers and never appear as Series themselves.
+  const rootUnwrapFetch: typeof fetch = (input) => {
+    const q = new URL(String(input)).searchParams.get("q") ?? "";
+    if (q.includes("mimeType contains 'image/'")) {
+      return Promise.resolve(Response.json({ files: [] }));
+    }
+    return Promise.resolve(
+      Response.json({
+        files: [
+          { id: "1FilmRootFolder", name: "film", mimeType: "application/vnd.google-apps.folder", parents: ["0MyDrive"] },
+          { id: "1Film2RootFolder", name: "film2", mimeType: "application/vnd.google-apps.folder", parents: ["0MyDrive"] },
+          { id: "1SeriesDarkId123", name: "Dark", mimeType: "application/vnd.google-apps.folder", parents: ["1FilmRootFolder"] },
+          { id: "1DarkSeason1Id12", name: "Season 1", mimeType: "application/vnd.google-apps.folder", parents: ["1SeriesDarkId123"] },
+          { id: "1SeriesLokiId123", name: "Loki", mimeType: "application/vnd.google-apps.folder", parents: ["1Film2RootFolder"] },
+        ],
+      }),
+    );
+  };
+  const unwrappedSeries = await listDriveSeries("tok", {}, rootUnwrapFetch);
+  assertEquals(unwrappedSeries.map((s) => s.name).join(","), "Dark,Loki");
 });

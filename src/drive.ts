@@ -2,7 +2,8 @@ const FILE_ID_RE = /^[a-zA-Z0-9_-]{10,120}$/;
 const VIDEO_EXT_RE = /\.(mp4|webm|mkv|mov|m4v|avi)$/i;
 const SHORTCUT_MIME = "application/vnd.google-apps.shortcut";
 const FOLDER_MIME = "application/vnd.google-apps.folder";
-const SERIES_WRAPPER_RE = /^(series|serial|tv\s*series|tv\s*shows?)$/i;
+const CONTAINER_FOLDER_RE =
+  /^(film\s*\d*|films?|movies?|watch[-_\s]?out|katalog|koleksi|library|series|serial|tv\s*series|tv\s*shows?)$/i;
 
 interface DriveShortcutDetails {
   targetId?: string;
@@ -341,44 +342,70 @@ async function listChildFolders(
   return folders;
 }
 
-/** Lists Drive folders representing Series (auto-unwrapping an optional "Series" wrapper folder). */
+/** Lists Drive folders representing Series, unwrapping root/container folders like "film", "film2", or "Series". */
 export async function listDriveSeries(
   accessToken: string,
   opts: { folderId?: string } = {},
   fetchFn: typeof fetch = fetch,
 ): Promise<DriveSeriesItem[]> {
   const rawFolders = await listChildFolders(accessToken, opts.folderId, fetchFn);
-  let candidates: Array<{ id: string; name: string }> = [];
+  const candidates: Array<{ id: string; name: string }> = [];
+  const visited = new Set<string>();
 
   if (opts.folderId) {
-    for (const folder of rawFolders) {
-      if (SERIES_WRAPPER_RE.test(folder.name.trim())) {
-        const inner = await listChildFolders(accessToken, folder.id, fetchFn).catch(() => []);
-        if (inner.length > 0) {
-          candidates.push(...inner);
-          continue;
+    const queue: Array<{ id: string; name: string; depth: number }> = rawFolders.map((f) => ({
+      id: f.id,
+      name: f.name,
+      depth: 0,
+    }));
+    while (queue.length > 0) {
+      const folder = queue.shift()!;
+      if (visited.has(folder.id)) continue;
+      visited.add(folder.id);
+      if (CONTAINER_FOLDER_RE.test(folder.name.trim())) {
+        if (folder.depth < 2) {
+          const inner = await listChildFolders(accessToken, folder.id, fetchFn).catch(() => []);
+          for (const child of inner) {
+            queue.push({ id: child.id, name: child.name, depth: folder.depth + 1 });
+          }
         }
+        continue;
       }
       candidates.push(folder);
     }
   } else {
     const folderIds = new Set(rawFolders.map((f) => f.id));
-    const wrapperIds = new Set(
-      rawFolders.filter((f) => SERIES_WRAPPER_RE.test(f.name.trim())).map((f) => f.id),
-    );
-    const hasInnerInWrapper = new Set<string>();
+    const childrenByParent = new Map<string, Array<{ id: string; name: string; parents?: string[] }>>();
     for (const f of rawFolders) {
-      if (f.parents?.some((p) => wrapperIds.has(p))) {
-        for (const p of f.parents) {
-          if (wrapperIds.has(p)) hasInnerInWrapper.add(p);
-        }
+      for (const p of f.parents ?? []) {
+        if (!folderIds.has(p)) continue;
+        const list = childrenByParent.get(p) ?? [];
+        list.push(f);
+        childrenByParent.set(p, list);
       }
     }
-    candidates = rawFolders.filter((f) => {
-      if (hasInnerInWrapper.has(f.id)) return false;
-      const parentInSet = f.parents?.some((p) => folderIds.has(p) && !hasInnerInWrapper.has(p));
-      return !parentInSet;
-    });
+    const queue: Array<{ id: string; name: string; depth: number }> = rawFolders
+      .filter((f) => !f.parents?.some((p) => folderIds.has(p)))
+      .map((f) => ({ id: f.id, name: f.name, depth: 0 }));
+
+    while (queue.length > 0) {
+      const folder = queue.shift()!;
+      if (visited.has(folder.id)) continue;
+      visited.add(folder.id);
+      if (CONTAINER_FOLDER_RE.test(folder.name.trim())) {
+        if (folder.depth < 3) {
+          let children = childrenByParent.get(folder.id) ?? [];
+          if (children.length === 0) {
+            children = await listChildFolders(accessToken, folder.id, fetchFn).catch(() => []);
+          }
+          for (const child of children) {
+            queue.push({ id: child.id, name: child.name, depth: folder.depth + 1 });
+          }
+        }
+        continue;
+      }
+      candidates.push(folder);
+    }
   }
 
   const dedup = new Map<string, DriveSeriesItem>();
