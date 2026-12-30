@@ -962,29 +962,19 @@ export function renderHomePage(opts: {
                   <span id="series-count" class="nf-row-count mono"></span>
                 </div>
                 <div class="nf-catalog-controls">
-                  <div id="series-menu-wrap" class="nf-series-wrap" style="display:none;">
-                    <button id="series-menu-btn" class="btn nf-series-btn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="series-menu-panel">
-                      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-                        <rect x="2" y="3" width="12" height="10" rx="2" />
-                        <path d="M5 1.5h6M6.5 6.5l3 1.5-3 1.5v-3z" fill="currentColor" stroke="none" />
-                      </svg>
-                      <span>Pilih Series</span>
-                      <span id="series-menu-count" class="nf-series-count mono"></span>
-                      <svg class="nf-series-caret" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                        <path d="M4 6l4 4 4-4" />
-                      </svg>
-                    </button>
-                    <div id="series-menu-panel" class="nf-series-dropdown liquid-glass" role="listbox" aria-label="Daftar Series" hidden>
-                      <div class="nf-series-dd-head">
-                        <span class="tag tag-crimson mono">SERIES</span>
-                        <span class="muted" style="font-size:12px;">Pilih series untuk lihat season</span>
-                      </div>
-                      <div id="series-menu-list" class="nf-series-dd-list"></div>
-                    </div>
-                  </div>
+                  <form id="series-quick-form" class="nf-quick-search" role="search">
+                    <label class="sr-only" for="series-quick-search">Filter cepat judul series</label>
+                    <svg class="nf-quick-search-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+                      <circle cx="7" cy="7" r="4.5" />
+                      <path d="M10.5 10.5L14 14" />
+                    </svg>
+                    <input id="series-quick-search" class="nf-quick-input" type="search" enterkeyhint="search" placeholder="Filter judul series..." autocomplete="off" />
+                    <button id="series-quick-clear" class="nf-quick-clear" type="button" aria-label="Hapus filter series">×</button>
+                  </form>
                 </div>
               </div>
               <div id="series-grid" class="nf-rail" role="list" aria-label="Daftar Series"></div>
+              <div id="series-empty" class="nf-row-empty" style="display:none;"></div>
             </section>
 
             <section id="catalog-section" class="nf-section js-section">
@@ -1115,11 +1105,10 @@ export function renderHomePage(opts: {
         const seriesSection = document.getElementById("series-section");
         const seriesCountEl = document.getElementById("series-count");
         const seriesGrid = document.getElementById("series-grid");
-        const seriesMenuWrap = document.getElementById("series-menu-wrap");
-        const seriesMenuBtn = document.getElementById("series-menu-btn");
-        const seriesMenuCount = document.getElementById("series-menu-count");
-        const seriesMenuPanel = document.getElementById("series-menu-panel");
-        const seriesMenuList = document.getElementById("series-menu-list");
+        const seriesEmptyEl = document.getElementById("series-empty");
+        const seriesQuickForm = document.getElementById("series-quick-form");
+        const seriesQuickInput = document.getElementById("series-quick-search");
+        const seriesQuickClear = document.getElementById("series-quick-clear");
         const seriesModal = document.getElementById("series-modal");
         const seriesModalCard = seriesModal ? seriesModal.querySelector(".series-modal-card") : null;
         const seriesModalBg = document.getElementById("series-modal-bg");
@@ -1379,16 +1368,6 @@ export function renderHomePage(opts: {
                     : '#catalog-rail .nf-card[data-tmdb-id="' + CSS.escape(b.id) + '"]';
                   applyTmdbToCardEl(document.querySelector(sel), meta, orig, kind === "tv");
                   if (kind === "tv") {
-                    const ddThumb = document.querySelector('.nf-series-dd-item[data-tmdb-id="' + CSS.escape(b.id) + '"] .nf-series-dd-thumb');
-                    const thumbSrc = meta.posterUrl || meta.cardImageUrl;
-                    if (ddThumb && thumbSrc && !ddThumb.querySelector("img")) {
-                      ddThumb.textContent = "";
-                      const im = document.createElement("img");
-                      im.src = thumbSrc;
-                      im.alt = "";
-                      im.referrerPolicy = "no-referrer";
-                      ddThumb.appendChild(im);
-                    }
                     if (activeSeriesItem && activeSeriesItem.id === b.id) {
                       applyTmdbToSeriesModal(activeSeriesItem);
                     }
@@ -2047,36 +2026,9 @@ export function renderHomePage(opts: {
         document.addEventListener("keydown", (e) => {
           if (e.key === "Escape") {
             if (seriesModal && seriesModal.classList.contains("is-open")) closeSeriesModal(true);
-            else if (seriesMenuPanel && !seriesMenuPanel.hidden) setSeriesMenuOpen(false, true);
             else if (modal.classList.contains("is-open")) closeModal(true);
           }
         });
-
-        function setSeriesMenuOpen(open, restoreFocus = false) {
-          if (!seriesMenuPanel || !seriesMenuBtn) return;
-          seriesMenuBtn.setAttribute("aria-expanded", String(open));
-          seriesMenuWrap.classList.toggle("is-open", open);
-          if (open) {
-            seriesMenuPanel.hidden = false;
-            if (window.gsap && !reducedMotion) {
-              window.gsap.fromTo(
-                seriesMenuPanel,
-                { y: -8, scale: 0.97, autoAlpha: 0 },
-                { y: 0, scale: 1, autoAlpha: 1, duration: 0.24, ease: "power3.out", overwrite: "auto", clearProps: "transform" },
-              );
-            }
-          } else {
-            const done = () => {
-              seriesMenuPanel.hidden = true;
-              if (restoreFocus) seriesMenuBtn.focus();
-            };
-            if (window.gsap && !reducedMotion) {
-              window.gsap.to(seriesMenuPanel, { y: -6, scale: 0.98, autoAlpha: 0, duration: 0.16, ease: "power2.in", overwrite: "auto", onComplete: done });
-            } else {
-              done();
-            }
-          }
-        }
 
         function closeSeriesModal(restoreFocus = true) {
           if (!seriesModal || !seriesModal.classList.contains("is-open")) return;
@@ -2084,7 +2036,7 @@ export function renderHomePage(opts: {
             seriesModal.classList.remove("is-open");
             document.body.classList.remove("modal-lock");
             if (window.gsap) window.gsap.set([seriesModal, seriesModalCard], { clearProps: "all" });
-            if (restoreFocus && seriesMenuBtn) seriesMenuBtn.focus();
+            if (restoreFocus && seriesQuickInput) seriesQuickInput.focus();
           };
           if (window.gsap && !reducedMotion && seriesModalCard) {
             window.gsap.to(seriesModalCard, { y: 12, scale: 0.98, autoAlpha: 0, duration: 0.18, ease: "power2.in", overwrite: "auto" });
@@ -2250,7 +2202,6 @@ export function renderHomePage(opts: {
         function openSeriesModal(series) {
           if (!seriesModal) return;
           activeSeriesItem = series;
-          setSeriesMenuOpen(false, false);
           applyTmdbToSeriesModal(series);
           if (seriesEpCount) seriesEpCount.textContent = "";
           if (seriesSeasonSelect) {
@@ -2352,74 +2303,53 @@ export function renderHomePage(opts: {
           return card;
         }
 
+        function renderFilteredSeries(queryText) {
+          if (!seriesGrid) return;
+          const q = (queryText || "").trim().toLowerCase();
+          const filtered = q
+            ? cachedSeriesList.filter((s) => {
+                const meta = getTmdbMeta(s.id);
+                const haystack = [cleanTitle(s.name), s.name, meta && meta.title].filter(Boolean).join(" ").toLowerCase();
+                return haystack.includes(q);
+              })
+            : cachedSeriesList;
+          seriesGrid.textContent = "";
+          if (seriesCountEl) {
+            seriesCountEl.textContent = q
+              ? filtered.length + " / " + cachedSeriesList.length + " series"
+              : cachedSeriesList.length + " series";
+          }
+          if (!filtered.length) {
+            if (seriesEmptyEl) {
+              seriesEmptyEl.textContent = 'Tidak ada series cocok untuk "' + queryText.trim() + '".';
+              seriesEmptyEl.style.display = "block";
+            }
+            return;
+          }
+          if (seriesEmptyEl) seriesEmptyEl.style.display = "none";
+          const cards = filtered.map((s) => {
+            const c = renderSeriesCard(s);
+            seriesGrid.appendChild(c);
+            return c;
+          });
+          if (cards.length && window.gsap && !reducedMotion) {
+            window.gsap.fromTo(
+              cards,
+              { y: 12, scale: 0.98, autoAlpha: 0 },
+              { y: 0, scale: 1, autoAlpha: 1, duration: 0.32, stagger: 0.025, ease: "power2.out", overwrite: "auto", clearProps: "transform" },
+            );
+          }
+        }
+
         function populateSeriesDropdowns(seriesList) {
           cachedSeriesList = Array.isArray(seriesList) ? seriesList : [];
           if (seriesSection && seriesGrid) {
             if (!cachedSeriesList.length) {
               seriesSection.style.display = "none";
             } else {
-              if (seriesCountEl) seriesCountEl.textContent = cachedSeriesList.length + " series";
-              seriesGrid.textContent = "";
-              const cards = cachedSeriesList.map((s) => {
-                const c = renderSeriesCard(s);
-                seriesGrid.appendChild(c);
-                return c;
-              });
               seriesSection.style.display = "grid";
-              animateCards(cards);
-            }
-          }
-          if (seriesMenuWrap && seriesMenuList && seriesMenuCount) {
-            if (!cachedSeriesList.length) {
-              seriesMenuWrap.style.display = "none";
-            } else {
-              seriesMenuCount.textContent = String(cachedSeriesList.length);
-              seriesMenuList.textContent = "";
-              for (const s of cachedSeriesList) {
-                const itemBtn = document.createElement("button");
-                itemBtn.type = "button";
-                itemBtn.className = "nf-series-dd-item";
-                itemBtn.setAttribute("role", "option");
-                itemBtn.dataset.tmdbId = s.id;
-
-                const tmdbDd = getTmdbMeta(s.id);
-                const ddSrc = (tmdbDd && (tmdbDd.cardImageUrl || tmdbDd.posterUrl)) || s.thumbnailLink;
-                const thumb = document.createElement("span");
-                thumb.className = "nf-series-dd-thumb";
-                if (ddSrc) {
-                  const img = document.createElement("img");
-                  img.src = ddSrc;
-                  img.alt = "";
-                  img.referrerPolicy = "no-referrer";
-                  img.loading = "lazy";
-                  img.onerror = () => { img.remove(); thumb.textContent = cleanTitle(s.name).slice(0, 2).toUpperCase(); };
-                  thumb.appendChild(img);
-                } else {
-                  thumb.textContent = cleanTitle(s.name).slice(0, 2).toUpperCase();
-                }
-
-                const label = document.createElement("span");
-                label.className = "nf-series-dd-name";
-                label.textContent = cleanTitle(s.name);
-                label.title = s.name;
-
-                const arrow = document.createElement("span");
-                arrow.className = "nf-series-dd-arrow";
-                arrow.setAttribute("aria-hidden", "true");
-                arrow.textContent = "›";
-
-                itemBtn.append(thumb, label, arrow);
-                itemBtn.addEventListener("click", () => openSeriesModal(s));
-                seriesMenuList.appendChild(itemBtn);
-              }
-              seriesMenuWrap.style.display = "inline-flex";
-              if (window.gsap && !reducedMotion) {
-                window.gsap.fromTo(
-                  seriesMenuWrap,
-                  { y: 6, autoAlpha: 0 },
-                  { y: 0, autoAlpha: 1, duration: 0.34, ease: "power2.out", overwrite: "auto", clearProps: "transform" },
-                );
-              }
+              const activeSeriesQuery = seriesQuickInput ? seriesQuickInput.value : "";
+              renderFilteredSeries(activeSeriesQuery);
             }
           }
 
@@ -2452,21 +2382,32 @@ export function renderHomePage(opts: {
             populateSeriesDropdowns(data.series || []);
             hydrateTmdbItems(data.series || [], "tv");
           } catch {
-            // Series dropdown stays hidden if Drive has no folders or fails quietly.
+            // Series section stays hidden if Drive has no folders or fails quietly.
           }
         }
 
-        if (seriesMenuBtn) {
-          seriesMenuBtn.addEventListener("click", (e) => {
-            e.stopPropagation();
-            setSeriesMenuOpen(seriesMenuPanel.hidden, false);
+        if (seriesQuickInput) {
+          seriesQuickInput.addEventListener("input", () => {
+            if (seriesQuickClear) {
+              seriesQuickClear.style.display = seriesQuickInput.value.trim() ? "inline-flex" : "none";
+            }
+            renderFilteredSeries(seriesQuickInput.value);
           });
         }
-        document.addEventListener("click", (e) => {
-          if (seriesMenuPanel && !seriesMenuPanel.hidden && seriesMenuWrap && !seriesMenuWrap.contains(e.target)) {
-            setSeriesMenuOpen(false, false);
-          }
-        });
+        if (seriesQuickClear && seriesQuickInput) {
+          seriesQuickClear.addEventListener("click", () => {
+            seriesQuickInput.value = "";
+            seriesQuickClear.style.display = "none";
+            renderFilteredSeries("");
+            seriesQuickInput.focus();
+          });
+        }
+        if (seriesQuickForm) {
+          seriesQuickForm.addEventListener("submit", (e) => {
+            e.preventDefault();
+            if (seriesQuickInput) seriesQuickInput.blur();
+          });
+        }
         if (closeSeriesModalBtn) closeSeriesModalBtn.addEventListener("click", () => closeSeriesModal(true));
         if (seriesModal) seriesModal.addEventListener("click", (e) => { if (e.target === seriesModal) closeSeriesModal(true); });
         if (seriesSeasonSelect) {
@@ -2819,48 +2760,6 @@ export function renderHomePage(opts: {
       flex-wrap: wrap;
       max-width: 100%;
     }
-    .nf-series-wrap {
-      position: relative;
-      display: inline-flex;
-      align-items: center;
-    }
-    .nf-series-btn {
-      min-height: 40px;
-      padding: 8px 13px;
-      font-size: 13.5px;
-      background: linear-gradient(145deg, rgba(229, 9, 20, 0.22) 0%, rgba(28, 22, 28, 0.88) 100%);
-      border-color: rgba(229, 9, 20, 0.48);
-      color: #FFFFFF;
-    }
-    .nf-series-btn:hover:not(:disabled) {
-      background: linear-gradient(145deg, rgba(229, 9, 20, 0.34) 0%, rgba(36, 26, 32, 0.94) 100%);
-      border-color: rgba(229, 9, 20, 0.8);
-    }
-    .nf-series-count {
-      padding: 1px 6px;
-      border-radius: 999px;
-      background: rgba(229, 9, 20, 0.35);
-      font-size: 11px;
-      color: #FFD7DA;
-    }
-    .nf-series-caret {
-      transition: transform 220ms var(--ease);
-    }
-    .nf-series-wrap.is-open .nf-series-caret {
-      transform: rotate(180deg);
-    }
-    .nf-series-dropdown {
-      position: absolute;
-      top: calc(100% + 8px);
-      right: 0;
-      z-index: 45;
-      width: min(310px, calc(100vw - 32px));
-      border-radius: var(--radius-md);
-      padding: 10px;
-      display: grid;
-      gap: 8px;
-      will-change: transform, opacity;
-    }
     .nf-series-media.is-poster-fallback {
       background:
         radial-gradient(circle at 75% 22%, rgba(229, 9, 20, 0.34) 0%, rgba(92, 10, 20, 0.16) 46%, rgba(18, 18, 25, 0) 74%),
@@ -2874,88 +2773,6 @@ export function renderHomePage(opts: {
       letter-spacing: 0.06em;
       color: rgba(255, 255, 255, 0.24);
       user-select: none;
-    }
-    .nf-series-badge {
-      position: absolute;
-      left: 8px;
-      top: 8px;
-      padding: 2px 7px;
-      border-radius: 5px;
-      background: rgba(229, 9, 20, 0.9);
-      color: #FFFFFF;
-      font-size: 10px;
-      font-weight: 800;
-      letter-spacing: 0.06em;
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
-    }
-    .nf-series-dropdown[hidden] { display: none; }
-    .nf-series-dd-head {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 2px 4px 6px;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-    }
-    .nf-series-dd-list {
-      display: grid;
-      gap: 4px;
-      max-height: min(320px, 52dvh);
-      overflow-y: auto;
-      -webkit-overflow-scrolling: touch;
-    }
-    .nf-series-dd-item {
-      width: 100%;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      padding: 7px 8px;
-      border: 1px solid transparent;
-      border-radius: var(--radius-sm);
-      background: transparent;
-      color: var(--text);
-      font-family: inherit;
-      text-align: left;
-      transition: background-color 180ms var(--ease), border-color 180ms var(--ease), transform 180ms var(--ease);
-    }
-    .nf-series-dd-item:hover {
-      background: rgba(255, 255, 255, 0.08);
-      border-color: rgba(255, 255, 255, 0.14);
-      transform: translateX(2px);
-    }
-    .nf-series-dd-thumb {
-      width: 44px;
-      height: 28px;
-      border-radius: 6px;
-      flex-shrink: 0;
-      overflow: hidden;
-      display: grid;
-      place-items: center;
-      background: linear-gradient(135deg, #431018 0%, #1B1B26 100%);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      font-size: 11px;
-      font-weight: 800;
-      color: #FFD2D6;
-    }
-    .nf-series-dd-thumb img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      display: block;
-    }
-    .nf-series-dd-name {
-      flex: 1 1 auto;
-      min-width: 0;
-      font-size: 13.5px;
-      font-weight: 700;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .nf-series-dd-arrow {
-      color: var(--muted);
-      font-size: 18px;
-      line-height: 1;
-      flex-shrink: 0;
     }
     .series-modal-card {
       max-width: 760px;
