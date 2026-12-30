@@ -159,9 +159,7 @@ function toMetadata(hit: TmdbSearchResult, kind: MediaKind, overviewOverride?: s
     .slice(0, 3);
   const posterUrl = hit.poster_path ? `${TMDB_IMG_BASE}/w500${hit.poster_path}` : undefined;
   const backdropUrl = hit.backdrop_path ? `${TMDB_IMG_BASE}/w1280${hit.backdrop_path}` : undefined;
-  const cardImageUrl = hit.backdrop_path
-    ? `${TMDB_IMG_BASE}/w780${hit.backdrop_path}`
-    : posterUrl;
+  const cardImageUrl = posterUrl ?? (hit.backdrop_path ? `${TMDB_IMG_BASE}/w780${hit.backdrop_path}` : undefined);
 
   return {
     tmdbId: hit.id,

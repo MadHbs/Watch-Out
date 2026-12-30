@@ -1140,10 +1140,26 @@ export function renderHomePage(opts: {
         let cachedSeriesList = [];
         const seriesDetailCache = new Map();
         let activeSeriesItem = null;
-        const TMDB_STORAGE_KEY = "wo_tmdb_cache_v1";
+        const TMDB_STORAGE_KEY = "wo_tmdb_cache_v2";
         const TMDB_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
         const tmdbMap = new Map();
         const tmdbPending = new Set();
+
+        function detectQualityBadge(name) {
+          const s = String(name || "");
+          if (/blu-?ray|bdrip|brrip|remux/i.test(s)) return { text: "BLU-RAY", cls: "is-bluray" };
+          if (/web-?dl|webrip/i.test(s)) return { text: "WEB-DL", cls: "is-webdl" };
+          if (/2160p|\b4k\b|uhd/i.test(s)) return { text: "4K", cls: "is-4k" };
+          if (/1080p|720p|hdrip|hdtv|\bhd\b/i.test(s)) return { text: "HD", cls: "is-hd" };
+          return { text: "HD", cls: "is-hd" };
+        }
+
+        function formatCardTitle(meta, fallbackName) {
+          const base = (meta && meta.title) || cleanTitle(fallbackName);
+          const yr = meta && meta.year;
+          if (yr && !base.includes(yr)) return base + " (" + yr + ")";
+          return base;
+        }
 
         (function loadTmdbStorage() {
           if (!TMDB_ENABLED) return;
@@ -1152,8 +1168,8 @@ export function renderHomePage(opts: {
             if (!raw || typeof raw !== "object") return;
             const now = Date.now();
             for (const [k, entry] of Object.entries(raw)) {
-              if (entry && typeof entry.t === "number" && now - entry.t < TMDB_CACHE_TTL_MS) {
-                tmdbMap.set(k, entry.v ?? null);
+              if (entry && entry.v && typeof entry.t === "number" && now - entry.t < TMDB_CACHE_TTL_MS) {
+                tmdbMap.set(k, entry.v);
               }
             }
           } catch {}
@@ -1166,6 +1182,7 @@ export function renderHomePage(opts: {
             const now = Date.now();
             let count = 0;
             for (const [k, v] of tmdbMap.entries()) {
+              if (!v) continue;
               out[k] = { v, t: now };
               if (++count >= 250) break;
             }
@@ -1232,14 +1249,14 @@ export function renderHomePage(opts: {
         function applyTmdbToCardEl(card, meta, item, isSeriesCard) {
           if (!card || !meta) return;
           const media = card.querySelector(".nf-card-media");
-          const imgUrl = meta.cardImageUrl || meta.posterUrl;
+          const imgUrl = meta.posterUrl || meta.cardImageUrl || meta.backdropUrl;
           if (media && imgUrl) {
             let img = media.querySelector("img");
             if (!img) {
               img = document.createElement("img");
-              img.width = 360;
-              img.height = 202;
-              img.alt = meta.title || cleanTitle(item.name);
+              img.width = 300;
+              img.height = 450;
+              img.alt = formatCardTitle(meta, item.name);
               img.referrerPolicy = "no-referrer";
               img.loading = "lazy";
               const mono = media.querySelector(".nf-series-monogram");
@@ -1249,7 +1266,7 @@ export function renderHomePage(opts: {
             }
             if (img.src !== imgUrl) {
               img.src = imgUrl;
-              if (!meta.backdropUrl && meta.posterUrl) img.style.objectPosition = "center 20%";
+              img.style.objectPosition = "center top";
               if (window.gsap && !reducedMotion) {
                 window.gsap.fromTo(img, { autoAlpha: 0.25 }, { autoAlpha: 1, duration: 0.36, ease: "power2.out", overwrite: "auto" });
               }
@@ -1266,15 +1283,8 @@ export function renderHomePage(opts: {
           }
 
           const titleEl = card.querySelector(".nf-card-title");
-          if (titleEl && meta.title) {
-            titleEl.textContent = meta.title;
-          }
-
-          const metaEl = card.querySelector(".nf-card-meta");
-          if (metaEl) {
-            const parts = [meta.year, Array.isArray(meta.genres) ? meta.genres.slice(0, 2).join(", ") : ""].filter(Boolean);
-            if (parts.length) metaEl.textContent = parts.join(" | ");
-            else if (isSeriesCard) metaEl.textContent = "Pilih Season & Episode";
+          if (titleEl) {
+            titleEl.textContent = formatCardTitle(meta, item.name);
           }
 
           const overviewEl = card.querySelector(".nf-card-overview");
@@ -1343,50 +1353,55 @@ export function renderHomePage(opts: {
           }
           if (!toFetch.length) return;
 
+          const batches = [];
           for (let i = 0; i < toFetch.length; i += 8) {
-            const batch = toFetch.slice(i, i + 8);
-            try {
-              const res = await fetch("/api/metadata/lookup", {
-                method: "POST",
-                headers: { "content-type": "application/json" },
-                body: JSON.stringify({ items: batch }),
-              });
-              if (!res.ok) continue;
-              const data = await res.json();
-              const metaRec = data && data.metadata ? data.metadata : {};
-              for (const b of batch) {
-                const meta = metaRec[b.id] ?? null;
-                tmdbMap.set(b.id, meta);
-                tmdbPending.delete(b.id);
-                if (!meta) continue;
-                const orig = itemById.get(b.id) || b;
-                const sel = kind === "tv"
-                  ? '#series-grid .nf-series-card[data-tmdb-id="' + CSS.escape(b.id) + '"]'
-                  : '#catalog-rail .nf-card[data-tmdb-id="' + CSS.escape(b.id) + '"]';
-                applyTmdbToCardEl(document.querySelector(sel), meta, orig, kind === "tv");
-                if (kind === "tv") {
-                  const ddThumb = document.querySelector('.nf-series-dd-item[data-tmdb-id="' + CSS.escape(b.id) + '"] .nf-series-dd-thumb');
-                  const thumbSrc = meta.cardImageUrl || meta.posterUrl;
-                  if (ddThumb && thumbSrc && !ddThumb.querySelector("img")) {
-                    ddThumb.textContent = "";
-                    const im = document.createElement("img");
-                    im.src = thumbSrc;
-                    im.alt = "";
-                    im.referrerPolicy = "no-referrer";
-                    ddThumb.appendChild(im);
-                  }
-                  if (activeSeriesItem && activeSeriesItem.id === b.id) {
-                    applyTmdbToSeriesModal(activeSeriesItem);
-                  }
-                } else if (selectedVideo && selectedVideo.id === b.id) {
-                  applyTmdbToHero(selectedVideo, true);
-                }
-              }
-              saveTmdbStorage();
-            } catch {
-              for (const b of batch) tmdbPending.delete(b.id);
-            }
+            batches.push(toFetch.slice(i, i + 8));
           }
+          await Promise.all(
+            batches.map(async (batch) => {
+              try {
+                const res = await fetch("/api/metadata/lookup", {
+                  method: "POST",
+                  headers: { "content-type": "application/json" },
+                  body: JSON.stringify({ items: batch }),
+                });
+                if (!res.ok) return;
+                const data = await res.json();
+                const metaRec = data && data.metadata ? data.metadata : {};
+                for (const b of batch) {
+                  const meta = metaRec[b.id] ?? null;
+                  tmdbMap.set(b.id, meta);
+                  tmdbPending.delete(b.id);
+                  if (!meta) continue;
+                  const orig = itemById.get(b.id) || b;
+                  const sel = kind === "tv"
+                    ? '#series-grid .nf-series-card[data-tmdb-id="' + CSS.escape(b.id) + '"]'
+                    : '#catalog-rail .nf-card[data-tmdb-id="' + CSS.escape(b.id) + '"]';
+                  applyTmdbToCardEl(document.querySelector(sel), meta, orig, kind === "tv");
+                  if (kind === "tv") {
+                    const ddThumb = document.querySelector('.nf-series-dd-item[data-tmdb-id="' + CSS.escape(b.id) + '"] .nf-series-dd-thumb');
+                    const thumbSrc = meta.posterUrl || meta.cardImageUrl;
+                    if (ddThumb && thumbSrc && !ddThumb.querySelector("img")) {
+                      ddThumb.textContent = "";
+                      const im = document.createElement("img");
+                      im.src = thumbSrc;
+                      im.alt = "";
+                      im.referrerPolicy = "no-referrer";
+                      ddThumb.appendChild(im);
+                    }
+                    if (activeSeriesItem && activeSeriesItem.id === b.id) {
+                      applyTmdbToSeriesModal(activeSeriesItem);
+                    }
+                  } else if (selectedVideo && selectedVideo.id === b.id) {
+                    applyTmdbToHero(selectedVideo, true);
+                  }
+                }
+                saveTmdbStorage();
+              } catch {
+                for (const b of batch) tmdbPending.delete(b.id);
+              }
+            }),
+          );
         }
 
         if (SHARED_DRIVE) {
@@ -1759,16 +1774,15 @@ export function renderHomePage(opts: {
           const tmdb = getTmdbMeta(v.id);
           const media = document.createElement("div");
           media.className = "nf-card-media";
-          const imgSrc = (tmdb && (tmdb.cardImageUrl || tmdb.posterUrl)) || v.thumbnailLink;
+          const imgSrc = (tmdb && (tmdb.posterUrl || tmdb.cardImageUrl || tmdb.backdropUrl)) || v.thumbnailLink;
           if (imgSrc) {
             const img = document.createElement("img");
             img.src = imgSrc;
-            img.width = 360;
-            img.height = 202;
-            img.alt = (tmdb && tmdb.title) || cleanTitle(v.name);
+            img.width = 300;
+            img.height = 450;
+            img.alt = formatCardTitle(tmdb, v.name);
             img.referrerPolicy = "no-referrer";
             img.loading = "lazy";
-            if (tmdb && !tmdb.backdropUrl && tmdb.posterUrl) img.style.objectPosition = "center 20%";
             img.onerror = () => {
               if (v.thumbnailLink && img.src !== v.thumbnailLink) img.src = v.thumbnailLink;
               else { img.remove(); media.classList.add("is-empty"); }
@@ -1777,6 +1791,17 @@ export function renderHomePage(opts: {
           } else {
             media.classList.add("is-empty");
           }
+
+          const typePill = document.createElement("span");
+          typePill.className = "nf-type-pill mono";
+          typePill.textContent = "MOVIE";
+          media.appendChild(typePill);
+
+          const qual = detectQualityBadge(v.name);
+          const qualPill = document.createElement("span");
+          qualPill.className = "nf-quality-pill mono " + qual.cls;
+          qualPill.textContent = qual.text;
+          media.appendChild(qualPill);
 
           const ratingBadge = document.createElement("span");
           ratingBadge.className = "nf-rating-badge mono";
@@ -1788,30 +1813,26 @@ export function renderHomePage(opts: {
           }
           media.appendChild(ratingBadge);
 
+          const durOrSize = fmtDuration(v.videoMediaMetadata?.durationMillis) || fmtBytes(v.size);
+          if (durOrSize) {
+            const durEl = document.createElement("span");
+            durEl.className = "nf-dur-pill mono";
+            durEl.textContent = durOrSize;
+            media.appendChild(durEl);
+          }
+
           const hoverPlay = document.createElement("span");
           hoverPlay.className = "nf-card-play";
           hoverPlay.setAttribute("aria-hidden", "true");
           hoverPlay.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M4 2.5v11l9-5.5-9-5.5z" /></svg>';
           media.appendChild(hoverPlay);
 
-          const dur = fmtDuration(v.videoMediaMetadata?.durationMillis);
-          if (dur) {
-            const durEl = document.createElement("span");
-            durEl.className = "drive-dur mono";
-            durEl.textContent = dur;
-            media.appendChild(durEl);
-          }
-
           const body = document.createElement("div");
           body.className = "nf-card-body";
           const title = document.createElement("div");
           title.className = "nf-card-title";
-          title.textContent = (tmdb && tmdb.title) || cleanTitle(v.name);
+          title.textContent = formatCardTitle(tmdb, v.name);
           title.title = v.name;
-          const meta = document.createElement("div");
-          meta.className = "nf-card-meta mono";
-          const tmdbMetaParts = tmdb ? [tmdb.year, Array.isArray(tmdb.genres) ? tmdb.genres.slice(0, 2).join(", ") : ""].filter(Boolean) : [];
-          meta.textContent = tmdbMetaParts.length ? tmdbMetaParts.join(" | ") : (fmtBytes(v.size) || "Google Drive");
           const overview = document.createElement("div");
           overview.className = "nf-card-overview";
           if (tmdb && tmdb.overview) {
@@ -1820,7 +1841,7 @@ export function renderHomePage(opts: {
           } else {
             overview.style.display = "none";
           }
-          body.append(title, meta, overview);
+          body.append(title, overview);
 
           card.append(media, body);
           card.addEventListener("click", () => selectVideo(v, { fromShelf: true }));
@@ -2263,16 +2284,15 @@ export function renderHomePage(opts: {
           const tmdb = getTmdbMeta(s.id);
           const media = document.createElement("div");
           media.className = "nf-card-media nf-series-media";
-          const imgSrc = (tmdb && (tmdb.cardImageUrl || tmdb.posterUrl)) || s.thumbnailLink;
+          const imgSrc = (tmdb && (tmdb.posterUrl || tmdb.cardImageUrl || tmdb.backdropUrl)) || s.thumbnailLink;
           if (imgSrc) {
             const img = document.createElement("img");
             img.src = imgSrc;
-            img.width = 360;
-            img.height = 202;
-            img.alt = (tmdb && tmdb.title) || cleanTitle(s.name);
+            img.width = 300;
+            img.height = 450;
+            img.alt = formatCardTitle(tmdb, s.name);
             img.referrerPolicy = "no-referrer";
             img.loading = "lazy";
-            if (tmdb && !tmdb.backdropUrl && tmdb.posterUrl) img.style.objectPosition = "center 20%";
             img.onerror = () => { img.remove(); media.classList.add("is-poster-fallback"); };
             media.appendChild(img);
           } else {
@@ -2285,9 +2305,15 @@ export function renderHomePage(opts: {
           }
 
           const badge = document.createElement("span");
-          badge.className = "nf-series-badge mono";
+          badge.className = "nf-type-pill is-series mono";
           badge.textContent = "SERIES";
           media.appendChild(badge);
+
+          const qual = detectQualityBadge(s.name);
+          const qualPill = document.createElement("span");
+          qualPill.className = "nf-quality-pill mono " + qual.cls;
+          qualPill.textContent = qual.text;
+          media.appendChild(qualPill);
 
           const ratingBadge = document.createElement("span");
           ratingBadge.className = "nf-rating-badge mono";
@@ -2309,12 +2335,8 @@ export function renderHomePage(opts: {
           body.className = "nf-card-body";
           const title = document.createElement("div");
           title.className = "nf-card-title";
-          title.textContent = (tmdb && tmdb.title) || cleanTitle(s.name);
+          title.textContent = formatCardTitle(tmdb, s.name);
           title.title = s.name;
-          const meta = document.createElement("div");
-          meta.className = "nf-card-meta mono";
-          const tmdbMetaParts = tmdb ? [tmdb.year, Array.isArray(tmdb.genres) ? tmdb.genres.slice(0, 2).join(", ") : ""].filter(Boolean) : [];
-          meta.textContent = tmdbMetaParts.length ? tmdbMetaParts.join(" | ") : "Pilih Season & Episode";
           const overview = document.createElement("div");
           overview.className = "nf-card-overview";
           if (tmdb && tmdb.overview) {
@@ -2323,7 +2345,7 @@ export function renderHomePage(opts: {
           } else {
             overview.style.display = "none";
           }
-          body.append(title, meta, overview);
+          body.append(title, overview);
 
           card.append(media, body);
           card.addEventListener("click", () => openSeriesModal(s));
@@ -3008,27 +3030,98 @@ export function renderHomePage(opts: {
     }
     .nf-rating-badge {
       position: absolute;
-      right: 7px;
-      top: 7px;
-      z-index: 2;
+      left: 8px;
+      bottom: 8px;
+      z-index: 3;
       display: inline-flex;
       align-items: center;
-      gap: 3px;
-      padding: 2px 7px;
-      border-radius: 6px;
-      background: rgba(8, 8, 12, 0.84);
+      gap: 4px;
+      padding: 3px 8px;
+      border-radius: 7px;
+      background: rgba(8, 8, 13, 0.84);
       backdrop-filter: blur(8px);
       -webkit-backdrop-filter: blur(8px);
-      border: 1px solid rgba(251, 191, 36, 0.42);
-      color: #FCD34D;
-      font-size: 11px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: #FACC15;
+      font-size: 11.5px;
+      font-weight: 800;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55);
+    }
+    .nf-type-pill {
+      position: absolute;
+      left: 8px;
+      top: 8px;
+      z-index: 3;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: rgba(10, 10, 16, 0.8);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #F5F5F7;
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+    }
+    .nf-type-pill.is-series {
+      background: rgba(229, 9, 20, 0.86);
+      border-color: rgba(255, 160, 168, 0.35);
+      color: #FFFFFF;
+    }
+    .nf-quality-pill {
+      position: absolute;
+      right: 8px;
+      top: 8px;
+      z-index: 3;
+      padding: 3px 8px;
+      border-radius: 6px;
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+    }
+    .nf-quality-pill.is-bluray {
+      background: rgba(29, 78, 216, 0.78);
+      border: 1px solid rgba(96, 165, 250, 0.55);
+      color: #EFF6FF;
+    }
+    .nf-quality-pill.is-webdl {
+      background: rgba(21, 128, 61, 0.8);
+      border: 1px solid rgba(74, 222, 128, 0.55);
+      color: #F0FDF4;
+    }
+    .nf-quality-pill.is-4k {
+      background: rgba(180, 83, 9, 0.84);
+      border: 1px solid rgba(251, 191, 36, 0.55);
+      color: #FFFBEB;
+    }
+    .nf-quality-pill.is-hd {
+      background: rgba(14, 116, 144, 0.78);
+      border: 1px solid rgba(56, 189, 248, 0.5);
+      color: #ECFEFF;
+    }
+    .nf-dur-pill {
+      position: absolute;
+      right: 8px;
+      bottom: 8px;
+      z-index: 3;
+      padding: 3px 7px;
+      border-radius: 6px;
+      background: rgba(8, 8, 13, 0.82);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: #E2E4EC;
+      font-size: 10.5px;
       font-weight: 700;
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
     }
     .nf-card-overview {
       margin-top: 2px;
-      font-size: 12px;
-      line-height: 1.42;
+      font-size: 11.5px;
+      line-height: 1.38;
       color: var(--muted);
       display: -webkit-box;
       -webkit-line-clamp: 2;
@@ -3381,12 +3474,12 @@ export function renderHomePage(opts: {
       overflow-wrap: anywhere;
     }
 
-    /* Vertical Responsive Poster Grid */
+    /* Vertical Responsive 2:3 Cinema Poster Grid */
     .nf-rail {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 10px;
-      padding: 4px 0 8px;
+      gap: 14px 12px;
+      padding: 6px 0 10px;
       min-width: 0;
       max-width: 100%;
     }
@@ -3401,35 +3494,48 @@ export function renderHomePage(opts: {
       min-width: 0;
       padding: 0;
       text-align: left;
-      border-radius: var(--radius-sm);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      background: #15151C;
+      border: 0;
+      background: transparent;
       color: var(--text);
-      overflow: hidden;
       display: flex;
       flex-direction: column;
-      transition: transform 240ms var(--ease), border-color 240ms var(--ease), box-shadow 240ms var(--ease);
+      gap: 8px;
+      transition: transform 240ms var(--ease);
     }
     .nf-card:hover {
-      transform: translateY(-4px) scale(1.015);
-      border-color: rgba(255, 255, 255, 0.34);
-      box-shadow: 0 16px 32px rgba(0, 0, 0, 0.62);
+      transform: translateY(-5px);
       z-index: 2;
     }
     .nf-card:active { transform: scale(0.98); }
-    .nf-card.is-selected {
-      border-color: var(--primary);
-      box-shadow: 0 0 0 1px var(--primary), 0 14px 30px rgba(229, 9, 20, 0.24);
-    }
     .nf-card-media {
       position: relative;
       width: 100%;
-      aspect-ratio: 16 / 9;
-      background: linear-gradient(135deg, #1E1E28 0%, #14141B 100%);
+      aspect-ratio: 2 / 3;
+      border-radius: 14px;
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      background: linear-gradient(145deg, #1E1E2A 0%, #12121A 100%);
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.52);
       overflow: hidden;
+      transition: border-color 240ms var(--ease), box-shadow 240ms var(--ease);
+    }
+    .nf-card-media::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      background: linear-gradient(180deg, rgba(6, 6, 10, 0.28) 0%, rgba(6, 6, 10, 0) 26%, rgba(6, 6, 10, 0) 62%, rgba(6, 6, 10, 0.88) 100%);
+      pointer-events: none;
+    }
+    .nf-card:hover .nf-card-media {
+      border-color: rgba(255, 255, 255, 0.36);
+      box-shadow: 0 20px 42px rgba(0, 0, 0, 0.72);
+    }
+    .nf-card.is-selected .nf-card-media {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 2px var(--primary), 0 18px 36px rgba(229, 9, 20, 0.32);
     }
     .nf-card-media.is-empty::after {
-      content: "VIDEO";
+      content: "POSTER";
       position: absolute;
       inset: 0;
       display: grid;
@@ -3443,39 +3549,41 @@ export function renderHomePage(opts: {
       width: 100%;
       height: 100%;
       object-fit: cover;
+      object-position: center top;
       display: block;
-      transition: transform 360ms var(--ease);
+      transition: transform 380ms var(--ease);
     }
-    .nf-card:hover .nf-card-media img { transform: scale(1.06); }
+    .nf-card:hover .nf-card-media img { transform: scale(1.05); }
     .nf-card-play {
       position: absolute;
       inset: 0;
+      z-index: 2;
       display: grid;
       place-items: center;
-      background: rgba(10, 10, 13, 0.36);
+      background: rgba(8, 8, 12, 0.32);
       color: #FFFFFF;
       opacity: 0;
       transition: opacity 220ms var(--ease);
     }
     .nf-card-play svg {
-      width: 38px;
-      height: 38px;
-      padding: 10px;
+      width: 44px;
+      height: 44px;
+      padding: 12px;
       border-radius: 50%;
       background: rgba(229, 9, 20, 0.92);
-      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.55);
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.62);
     }
     .nf-card:hover .nf-card-play, .nf-card.is-selected .nf-card-play { opacity: 1; }
     .nf-card-body {
-      padding: 10px 12px 12px;
+      padding: 0 2px;
       display: grid;
-      gap: 4px;
+      gap: 3px;
       min-width: 0;
     }
     .nf-card-title {
       font-size: 13.5px;
       font-weight: 700;
-      line-height: 1.32;
+      line-height: 1.3;
       color: #F5F5F7;
       display: -webkit-box;
       -webkit-line-clamp: 2;
@@ -3487,9 +3595,8 @@ export function renderHomePage(opts: {
       color: var(--muted);
     }
     .nf-card-skeleton {
-      scroll-snap-align: start;
-      aspect-ratio: 16 / 12;
-      border-radius: var(--radius-sm);
+      aspect-ratio: 2 / 3;
+      border-radius: 14px;
       background: #14141B;
       border: 1px solid rgba(255, 255, 255, 0.06);
       position: relative;
@@ -3516,15 +3623,16 @@ export function renderHomePage(opts: {
 
     ${MODAL_CSS}
 
-    @media (min-width: 640px) {
-      .nf-rail { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; }
+    @media (min-width: 520px) {
+      .nf-rail { grid-template-columns: repeat(auto-fill, minmax(154px, 1fr)); gap: 16px 14px; }
     }
     @media (min-width: 760px) {
       .nf-billboard-inner { padding: 120px max(28px, env(safe-area-inset-right)) 40px max(28px, env(safe-area-inset-left)); }
       .nf-container { padding: 12px max(28px, env(safe-area-inset-right)) 0 max(28px, env(safe-area-inset-left)); gap: 34px; }
+      .nf-rail { grid-template-columns: repeat(auto-fill, minmax(172px, 1fr)); gap: 20px 16px; }
     }
-    @media (min-width: 1024px) {
-      .nf-rail { grid-template-columns: repeat(auto-fill, minmax(235px, 1fr)); gap: 16px; }
+    @media (min-width: 1080px) {
+      .nf-rail { grid-template-columns: repeat(auto-fill, minmax(185px, 1fr)); gap: 22px 18px; }
     }
   `;
 

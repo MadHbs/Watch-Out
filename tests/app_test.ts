@@ -1952,7 +1952,8 @@ Deno.test("TMDB parser, Bearer/v3 lookup, English overview fallback, and /api/me
   assertEquals(movieMeta?.rating, 8.4);
   assertEquals(movieMeta?.overview, "A team of explorers travel through a wormhole in space.");
   assertEquals(movieMeta?.genres.join(","), "Petualangan,Drama,Sci-Fi");
-  assertEquals(movieMeta?.cardImageUrl, "https://image.tmdb.org/t/p/w780/backdrop.jpg");
+  assertEquals(movieMeta?.cardImageUrl, "https://image.tmdb.org/t/p/w500/poster.jpg");
+  assertEquals(movieMeta?.backdropUrl, "https://image.tmdb.org/t/p/w1280/backdrop.jpg");
   assertEquals(seenAuths[0], `Bearer ${bearer}`);
 
   // Test HTTP endpoint auth & batch response
