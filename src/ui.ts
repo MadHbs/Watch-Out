@@ -2083,7 +2083,7 @@ export function renderHomePage(opts: {
           const iframe = document.createElement("iframe");
           const embedParams = new URLSearchParams({
             autoplay: "1",
-            mute: "1",
+            mute: "0",
             controls: "0",
             rel: "0",
             modestbranding: "1",
@@ -2104,7 +2104,7 @@ export function renderHomePage(opts: {
             movieSheetTrailerWrap.classList.add("is-ready");
           });
           movieSheetTrailerWrap.appendChild(iframe);
-          setMovieSheetMuted(true);
+          setMovieSheetMuted(false);
           if (movieSheetMuteBtn) movieSheetMuteBtn.style.display = "inline-flex";
         }
 
@@ -4113,7 +4113,7 @@ export function renderHomePage(opts: {
     .movie-sheet-body {
       position: relative;
       z-index: 4;
-      margin-top: -46px;
+      margin-top: -12px;
       padding: 0 20px 22px;
       display: grid;
       gap: 16px;
@@ -4153,7 +4153,7 @@ export function renderHomePage(opts: {
       color: var(--muted);
     }
     .movie-sheet-details {
-      padding-top: 40px;
+      padding-top: 0;
       display: grid;
       gap: 8px;
       min-width: 0;
