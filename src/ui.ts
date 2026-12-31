@@ -1044,11 +1044,6 @@ export function renderHomePage(opts: {
             <img id="movie-sheet-bg" class="movie-sheet-bg" alt="" referrerpolicy="no-referrer" />
             <div id="movie-sheet-trailer-wrap" class="movie-sheet-trailer-wrap" aria-hidden="true"></div>
             <div class="movie-sheet-scrim" aria-hidden="true"></div>
-            <button id="movie-sheet-close-x" class="movie-sheet-icon-btn movie-sheet-close-x" type="button" aria-label="Tutup detail film">
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-                <path d="M4 4l8 8M12 4l-8 8" />
-              </svg>
-            </button>
             <button id="movie-sheet-mute-btn" class="movie-sheet-icon-btn movie-sheet-mute-btn" type="button" aria-label="Aktifkan suara trailer" aria-pressed="false" style="display:none;">
               <svg id="movie-sheet-vol-off" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M11 5L6 9H2v6h4l5 4V5z" />
@@ -1061,25 +1056,34 @@ export function renderHomePage(opts: {
                 <path d="M19.07 4.93a10 10 0 010 14.14" />
               </svg>
             </button>
-            <div class="movie-sheet-poster-frame">
-              <img id="movie-sheet-poster" class="movie-sheet-poster" width="240" height="360" alt="" referrerpolicy="no-referrer" />
-              <div id="movie-sheet-poster-empty" class="movie-sheet-poster-empty" style="display:none;">POSTER</div>
-            </div>
+            <button id="movie-sheet-close-x" class="movie-sheet-icon-btn movie-sheet-close-x" type="button" aria-label="Tutup detail film">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <path d="M4 4l8 8M12 4l-8 8" />
+              </svg>
+            </button>
           </div>
           <div class="movie-sheet-body">
-            <h2 id="movie-sheet-title" class="movie-sheet-title">Film</h2>
-            <div class="movie-sheet-meta-row">
-              <span id="movie-sheet-rating" class="movie-sheet-rating mono" style="display:none;">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                  <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
-                </svg>
-                <span id="movie-sheet-rating-val"></span>
-              </span>
-              <span id="movie-sheet-quality" class="movie-sheet-chip mono" style="display:none;"></span>
-              <span id="movie-sheet-genre" class="movie-sheet-chip" style="display:none;"></span>
-              <span id="movie-sheet-dur" class="movie-sheet-chip mono" style="display:none;"></span>
+            <div class="movie-sheet-hero-row">
+              <div class="movie-sheet-poster-frame">
+                <img id="movie-sheet-poster" class="movie-sheet-poster" width="240" height="360" alt="" referrerpolicy="no-referrer" />
+                <div id="movie-sheet-poster-empty" class="movie-sheet-poster-empty" style="display:none;">POSTER</div>
+              </div>
+              <div class="movie-sheet-details">
+                <h2 id="movie-sheet-title" class="movie-sheet-title">Film</h2>
+                <div class="movie-sheet-meta-row">
+                  <span id="movie-sheet-rating" class="movie-sheet-rating mono" style="display:none;">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                      <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
+                    </svg>
+                    <span id="movie-sheet-rating-val"></span>
+                  </span>
+                  <span id="movie-sheet-quality" class="movie-sheet-chip mono" style="display:none;"></span>
+                  <span id="movie-sheet-genre" class="movie-sheet-chip" style="display:none;"></span>
+                  <span id="movie-sheet-dur" class="movie-sheet-chip mono" style="display:none;"></span>
+                </div>
+                <p id="movie-sheet-overview" class="movie-sheet-overview"></p>
+              </div>
             </div>
-            <p id="movie-sheet-overview" class="movie-sheet-overview"></p>
             <div id="movie-sheet-err" class="error-box" role="alert" style="display:none;"></div>
             <div class="movie-sheet-actions">
               <button id="movie-sheet-create-btn" class="btn btn-primary movie-sheet-cta-primary" type="button">
@@ -4002,8 +4006,8 @@ export function renderHomePage(opts: {
     .movie-sheet-card {
       position: relative;
       width: 100%;
-      max-width: 468px;
-      max-height: min(92dvh, 720px);
+      max-width: 520px;
+      max-height: min(92dvh, 740px);
       overflow-y: auto;
       overscroll-behavior: contain;
       border-radius: 28px;
@@ -4016,14 +4020,12 @@ export function renderHomePage(opts: {
     .movie-sheet-stage {
       position: relative;
       width: 100%;
-      height: clamp(238px, 34vh, 272px);
+      aspect-ratio: 16 / 9;
+      min-height: 196px;
+      max-height: 274px;
       flex-shrink: 0;
       overflow: hidden;
       background: #0B0B10;
-      display: flex;
-      align-items: flex-end;
-      justify-content: center;
-      padding-bottom: 14px;
     }
     .movie-sheet-handle {
       position: absolute;
@@ -4034,7 +4036,7 @@ export function renderHomePage(opts: {
       width: 38px;
       height: 4px;
       border-radius: 999px;
-      background: rgba(255, 255, 255, 0.36);
+      background: rgba(255, 255, 255, 0.42);
       pointer-events: none;
     }
     .movie-sheet-bg {
@@ -4044,8 +4046,8 @@ export function renderHomePage(opts: {
       height: 100%;
       object-fit: cover;
       object-position: center 22%;
-      transform: scale(1.04);
-      filter: brightness(0.76);
+      transform: scale(1.03);
+      filter: brightness(0.86);
       z-index: 0;
       pointer-events: none;
     }
@@ -4065,8 +4067,8 @@ export function renderHomePage(opts: {
       position: absolute;
       top: 50%;
       left: 50%;
-      width: 140%;
-      height: 140%;
+      width: 132%;
+      height: 132%;
       border: 0;
       transform: translate(-50%, -50%);
       pointer-events: none;
@@ -4075,9 +4077,7 @@ export function renderHomePage(opts: {
       position: absolute;
       inset: 0;
       z-index: 2;
-      background:
-        radial-gradient(ellipse 68% 60% at 50% 42%, rgba(18, 18, 24, 0.14) 0%, rgba(18, 18, 24, 0.62) 100%),
-        linear-gradient(180deg, rgba(10, 10, 14, 0.48) 0%, rgba(18, 18, 24, 0.16) 36%, rgba(18, 18, 24, 0.86) 82%, #121218 100%);
+      background: linear-gradient(180deg, rgba(10, 10, 14, 0.42) 0%, rgba(18, 18, 24, 0) 28%, rgba(18, 18, 24, 0.16) 56%, rgba(18, 18, 24, 0.88) 86%, #121218 100%);
       pointer-events: none;
     }
     .movie-sheet-icon-btn {
@@ -4087,7 +4087,7 @@ export function renderHomePage(opts: {
       height: 40px;
       border-radius: 999px;
       border: 1px solid rgba(255, 255, 255, 0.18);
-      background: rgba(12, 12, 18, 0.68);
+      background: rgba(12, 12, 18, 0.64);
       backdrop-filter: blur(12px);
       -webkit-backdrop-filter: blur(12px);
       color: #FFFFFF;
@@ -4107,19 +4107,33 @@ export function renderHomePage(opts: {
       right: 12px;
     }
     .movie-sheet-mute-btn {
-      bottom: 12px;
-      right: 12px;
+      top: 12px;
+      left: 12px;
+    }
+    .movie-sheet-body {
+      position: relative;
+      z-index: 4;
+      margin-top: -46px;
+      padding: 0 20px 22px;
+      display: grid;
+      gap: 16px;
+      text-align: left;
+    }
+    .movie-sheet-hero-row {
+      display: grid;
+      grid-template-columns: clamp(96px, 26vw, 122px) minmax(0, 1fr);
+      gap: 16px;
+      align-items: start;
     }
     .movie-sheet-poster-frame {
       position: relative;
-      z-index: 4;
-      width: clamp(106px, 28vw, 128px);
+      width: 100%;
       aspect-ratio: 2 / 3;
       border-radius: 14px;
       overflow: hidden;
       background: #1B1B24;
       border: 1.5px solid rgba(255, 255, 255, 0.22);
-      box-shadow: 0 20px 44px rgba(0, 0, 0, 0.78);
+      box-shadow: 0 18px 38px rgba(0, 0, 0, 0.78);
     }
     .movie-sheet-poster {
       width: 100%;
@@ -4138,59 +4152,56 @@ export function renderHomePage(opts: {
       letter-spacing: 0.1em;
       color: var(--muted);
     }
-    .movie-sheet-body {
-      padding: 8px 22px 22px;
+    .movie-sheet-details {
+      padding-top: 40px;
       display: grid;
-      gap: 12px;
-      text-align: center;
-      justify-items: center;
+      gap: 8px;
+      min-width: 0;
     }
     .movie-sheet-title {
       margin: 0;
-      font-size: clamp(20px, 4.6vw, 24px);
+      font-size: clamp(18px, 4.4vw, 22px);
       font-weight: 800;
-      line-height: 1.2;
+      line-height: 1.22;
       letter-spacing: -0.02em;
       color: #FFFFFF;
       text-wrap: balance;
-      max-width: 26ch;
     }
     .movie-sheet-meta-row {
       display: flex;
       align-items: center;
-      justify-content: center;
-      gap: 8px;
+      justify-content: flex-start;
+      gap: 6px;
       flex-wrap: wrap;
     }
     .movie-sheet-rating {
       display: inline-flex;
       align-items: center;
-      gap: 5px;
-      padding: 4px 10px;
+      gap: 4px;
+      padding: 3px 8px;
       border-radius: 999px;
       background: rgba(245, 197, 24, 0.16);
       border: 1px solid rgba(245, 197, 24, 0.42);
       color: #F5C518;
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 800;
       font-variant-numeric: tabular-nums;
     }
     .movie-sheet-chip {
       display: inline-flex;
       align-items: center;
-      padding: 4px 10px;
+      padding: 3px 8px;
       border-radius: 999px;
       background: rgba(255, 255, 255, 0.07);
       border: 1px solid rgba(255, 255, 255, 0.12);
       color: #D8DBE6;
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 600;
     }
     .movie-sheet-overview {
-      margin: 0;
-      max-width: 44ch;
-      font-size: 13.5px;
-      line-height: 1.55;
+      margin: 2px 0 0;
+      font-size: 13px;
+      line-height: 1.52;
       color: #C4C8D4;
       display: -webkit-box;
       -webkit-line-clamp: 4;
@@ -4201,7 +4212,7 @@ export function renderHomePage(opts: {
       width: 100%;
       display: grid;
       gap: 10px;
-      margin-top: 6px;
+      margin-top: 2px;
     }
     .movie-sheet-cta-primary {
       width: 100%;
