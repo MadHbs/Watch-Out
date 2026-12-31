@@ -1084,6 +1084,17 @@ export function renderHomePage(opts: {
                 <p id="movie-sheet-overview" class="movie-sheet-overview"></p>
               </div>
             </div>
+            <div id="movie-sheet-episodes-wrap" class="movie-sheet-episodes-wrap" style="display:none;">
+              <div class="movie-sheet-ep-bar">
+                <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+                  <h3 class="movie-sheet-ep-heading">Episode</h3>
+                  <span id="series-ep-count" class="muted mono" style="font-size:11.5px;"></span>
+                </div>
+                <label class="sr-only" for="series-season-select">Pilih Season</label>
+                <select id="series-season-select" class="wo-select movie-sheet-season-select" aria-label="Pilih Season"></select>
+              </div>
+              <div id="series-episode-list" class="series-ep-list" role="listbox" aria-label="Daftar Episode"></div>
+            </div>
             <div id="movie-sheet-err" class="error-box" role="alert" style="display:none;"></div>
             <div class="movie-sheet-actions">
               <button id="movie-sheet-create-btn" class="btn btn-primary movie-sheet-cta-primary" type="button">
@@ -1092,41 +1103,8 @@ export function renderHomePage(opts: {
                 </svg>
                 <span id="movie-sheet-create-label">Buat Room Privat</span>
               </button>
-              <button id="movie-sheet-close-btn" class="btn movie-sheet-cta-secondary" type="button">Tutup</button>
             </div>
           </div>
-        </div>
-      </div>
-
-      <div id="series-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="series-modal-title">
-        <div class="modal-card series-modal-card">
-          <div class="series-modal-hero">
-            <img id="series-modal-bg" class="series-modal-bg" alt="" referrerpolicy="no-referrer" />
-            <div class="series-modal-scrim" aria-hidden="true"></div>
-            <div class="series-modal-hero-inner">
-              <div style="min-width:0;">
-                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                  <span class="tag tag-crimson mono">SERIES</span>
-                  <span id="series-modal-rating" class="nf-rating-pill mono" style="display:none;"></span>
-                  <span id="series-modal-genre" class="nf-meta-pill" style="display:none;"></span>
-                </div>
-                <h2 id="series-modal-title" class="series-modal-title">Series</h2>
-                <p id="series-modal-overview" class="series-modal-overview" style="display:none;"></p>
-                <div id="series-modal-status" class="muted" style="font-size:13px; margin-top:4px;" aria-live="polite"></div>
-              </div>
-              <button id="close-series-modal-btn" class="btn btn-ghost" type="button" style="flex-shrink:0;">Tutup</button>
-            </div>
-          </div>
-          <div class="series-season-bar">
-            <div style="display:flex; align-items:center; gap:8px; min-width:0;">
-              <h3 style="margin:0; font-size:16px; font-weight:800;">Episode</h3>
-              <span id="series-ep-count" class="muted mono" style="font-size:12px;"></span>
-            </div>
-            <label class="sr-only" for="series-season-select">Pilih Season</label>
-            <select id="series-season-select" class="wo-select" aria-label="Pilih Season"></select>
-          </div>
-          <div id="series-modal-err" class="error-box" role="alert" style="display:none;"></div>
-          <div id="series-episode-list" class="series-ep-list"></div>
         </div>
       </div>
 
@@ -1298,16 +1276,6 @@ export function renderHomePage(opts: {
         const seriesQuickForm = document.getElementById("series-quick-form");
         const seriesQuickInput = document.getElementById("series-quick-search");
         const seriesQuickClear = document.getElementById("series-quick-clear");
-        const seriesModal = document.getElementById("series-modal");
-        const seriesModalCard = seriesModal ? seriesModal.querySelector(".series-modal-card") : null;
-        const seriesModalBg = document.getElementById("series-modal-bg");
-        const seriesModalTitle = document.getElementById("series-modal-title");
-        const seriesModalRating = document.getElementById("series-modal-rating");
-        const seriesModalGenre = document.getElementById("series-modal-genre");
-        const seriesModalOverview = document.getElementById("series-modal-overview");
-        const seriesModalStatus = document.getElementById("series-modal-status");
-        const seriesModalErr = document.getElementById("series-modal-err");
-        const closeSeriesModalBtn = document.getElementById("close-series-modal-btn");
         const seriesSeasonSelect = document.getElementById("series-season-select");
         const seriesEpCount = document.getElementById("series-ep-count");
         const seriesEpList = document.getElementById("series-episode-list");
@@ -1329,12 +1297,14 @@ export function renderHomePage(opts: {
         const movieSheetGenre = document.getElementById("movie-sheet-genre");
         const movieSheetDur = document.getElementById("movie-sheet-dur");
         const movieSheetOverview = document.getElementById("movie-sheet-overview");
+        const movieSheetEpisodesWrap = document.getElementById("movie-sheet-episodes-wrap");
         const movieSheetErr = document.getElementById("movie-sheet-err");
         const movieSheetCreateBtn = document.getElementById("movie-sheet-create-btn");
         const movieSheetCreateLabel = document.getElementById("movie-sheet-create-label");
-        const movieSheetCloseBtn = document.getElementById("movie-sheet-close-btn");
         const trailerCache = new Map();
         let activeMovieSheetItem = null;
+        let activeMovieSheetKind = "movie";
+        let selectedSeriesEpisode = null;
         let movieSheetOpener = null;
         let movieSheetMuted = true;
         let movieSheetReqSeq = 0;
@@ -1507,39 +1477,6 @@ export function renderHomePage(opts: {
           }
         }
 
-        function applyTmdbToSeriesModal(series) {
-          if (!series) return;
-          const meta = getTmdbMeta(series.id);
-          if (seriesModalTitle) seriesModalTitle.textContent = (meta && meta.title) || cleanTitle(series.name);
-          if (seriesModalRating) {
-            if (meta && typeof meta.rating === "number" && meta.rating > 0) {
-              seriesModalRating.textContent = "★ " + meta.rating.toFixed(1);
-              seriesModalRating.style.display = "inline-flex";
-            } else {
-              seriesModalRating.style.display = "none";
-            }
-          }
-          if (seriesModalGenre) {
-            const gText = [meta && meta.year, meta && Array.isArray(meta.genres) ? meta.genres.slice(0, 2).join(", ") : ""].filter(Boolean).join(" | ");
-            if (gText) {
-              seriesModalGenre.textContent = gText;
-              seriesModalGenre.style.display = "inline-flex";
-            } else {
-              seriesModalGenre.style.display = "none";
-            }
-          }
-          if (seriesModalOverview) {
-            if (meta && meta.overview) {
-              seriesModalOverview.textContent = meta.overview;
-              seriesModalOverview.style.display = "-webkit-box";
-            } else {
-              seriesModalOverview.style.display = "none";
-            }
-          }
-          const bestBg = (meta && (meta.backdropUrl || meta.posterUrl)) || series.thumbnailLink || "";
-          if (bestBg) setSeriesBackdrop(bestBg);
-        }
-
         async function hydrateTmdbItems(items, kind) {
           if (!isTmdbActive() || !Array.isArray(items) || !items.length) return;
           const itemById = new Map(items.map((it) => [it.id, it]));
@@ -1589,8 +1526,8 @@ export function renderHomePage(opts: {
                     : '#catalog-rail .nf-card[data-tmdb-id="' + CSS.escape(b.id) + '"]';
                   applyTmdbToCardEl(document.querySelector(sel), meta, orig, kind === "tv");
                   if (kind === "tv") {
-                    if (activeSeriesItem && activeSeriesItem.id === b.id) {
-                      applyTmdbToSeriesModal(activeSeriesItem);
+                    if (activeMovieSheetItem && activeMovieSheetKind === "tv" && activeMovieSheetItem.id === b.id) {
+                      applyMovieSheetContent(activeMovieSheetItem, "tv");
                     }
                   } else if (selectedVideo && selectedVideo.id === b.id) {
                     applyTmdbToHero(selectedVideo, true);
@@ -2127,7 +2064,19 @@ export function renderHomePage(opts: {
           if (movieSheetMuteBtn) movieSheetMuteBtn.style.display = "inline-flex";
         }
 
-        function applyMovieSheetContent(v) {
+        function syncMovieSheetCreateState() {
+          if (!movieSheetCreateBtn || !movieSheetCreateLabel) return;
+          if (activeMovieSheetKind === "tv") {
+            const ready = Boolean(selectedSeriesEpisode);
+            movieSheetCreateBtn.disabled = !ready;
+            movieSheetCreateLabel.textContent = ready ? "Buat Room Privat" : "Pilih Episode Dulu";
+          } else {
+            movieSheetCreateBtn.disabled = false;
+            movieSheetCreateLabel.textContent = "Buat Room Privat";
+          }
+        }
+
+        function applyMovieSheetContent(v, kind = "movie") {
           const meta = getTmdbMeta(v.id);
           const displayTitle = formatCardTitle(meta, v.name);
           if (movieSheetTitle) {
@@ -2147,12 +2096,14 @@ export function renderHomePage(opts: {
                   movieSheetPoster.src = v.thumbnailLink;
                 } else {
                   movieSheetPoster.style.display = "none";
+                  movieSheetPosterEmpty.textContent = kind === "tv" ? cleanTitle(v.name).slice(0, 2).toUpperCase() : "POSTER";
                   movieSheetPosterEmpty.style.display = "grid";
                 }
               };
             } else {
               movieSheetPoster.removeAttribute("src");
               movieSheetPoster.style.display = "none";
+              movieSheetPosterEmpty.textContent = kind === "tv" ? cleanTitle(v.name).slice(0, 2).toUpperCase() : "POSTER";
               movieSheetPosterEmpty.style.display = "grid";
             }
           }
@@ -2180,8 +2131,12 @@ export function renderHomePage(opts: {
           }
 
           if (movieSheetQuality) {
-            const qual = detectQualityBadge(v.name);
-            movieSheetQuality.textContent = qual.text;
+            if (kind === "tv") {
+              movieSheetQuality.textContent = "SERIES";
+            } else {
+              const qual = detectQualityBadge(v.name);
+              movieSheetQuality.textContent = qual.text;
+            }
             movieSheetQuality.style.display = "inline-flex";
           }
 
@@ -2196,7 +2151,9 @@ export function renderHomePage(opts: {
           }
 
           if (movieSheetDur) {
-            const durText = fmtDuration(v.videoMediaMetadata?.durationMillis) || fmtBytes(v.size);
+            const durText = kind === "tv"
+              ? (v._seasonCount ? v._seasonCount + " Season" : "")
+              : (fmtDuration(v.videoMediaMetadata?.durationMillis) || fmtBytes(v.size));
             if (durText) {
               movieSheetDur.textContent = durText;
               movieSheetDur.style.display = "inline-flex";
@@ -2208,11 +2165,13 @@ export function renderHomePage(opts: {
           if (movieSheetOverview) {
             movieSheetOverview.textContent = (meta && meta.overview)
               ? meta.overview
+              : kind === "tv"
+              ? "Pilih season dan episode di bawah, lalu tekan Buat Room Privat untuk nonton bareng."
               : "Siap ditonton bareng secara sinkron. Tekan Buat Room Privat lalu bagikan link undangannya.";
           }
         }
 
-        async function loadMovieSheetTrailer(v, reqId) {
+        async function loadMovieSheetTrailer(v, kind, reqId) {
           if (!isTmdbActive()) return;
           let meta = getTmdbMeta(v.id);
           if (!meta) {
@@ -2220,7 +2179,7 @@ export function renderHomePage(opts: {
               const res = await fetch("/api/metadata/lookup", {
                 method: "POST",
                 headers: { "content-type": "application/json" },
-                body: JSON.stringify({ items: [{ id: v.id, name: v.name, kind: "movie" }] }),
+                body: JSON.stringify({ items: [{ id: v.id, name: v.name, kind }] }),
               });
               if (res.ok) {
                 const data = await res.json();
@@ -2231,14 +2190,14 @@ export function renderHomePage(opts: {
             } catch {}
           }
           if (reqId !== movieSheetReqSeq || !activeMovieSheetItem || activeMovieSheetItem.id !== v.id || !isTmdbActive()) return;
-          if (meta) applyMovieSheetContent(v);
+          if (meta) applyMovieSheetContent(v, kind);
           if (!meta || !meta.tmdbId) return;
 
-          const tKey = "movie:" + meta.tmdbId;
+          const tKey = kind + ":" + meta.tmdbId;
           let trailer = trailerCache.has(tKey) ? trailerCache.get(tKey) : undefined;
           if (trailer === undefined) {
             try {
-              const res = await fetch("/api/metadata/trailer?tmdbId=" + encodeURIComponent(String(meta.tmdbId)) + "&kind=movie");
+              const res = await fetch("/api/metadata/trailer?tmdbId=" + encodeURIComponent(String(meta.tmdbId)) + "&kind=" + encodeURIComponent(kind));
               if (res.ok) {
                 const data = await res.json();
                 trailer = data && data.trailer ? data.trailer : null;
@@ -2254,20 +2213,26 @@ export function renderHomePage(opts: {
           }
         }
 
-        function openMovieSheet(v, openerEl) {
+        function openMovieSheet(v, openerEl, kind = "movie") {
           if (!movieSheetModal || !movieSheetCard) return;
           activeMovieSheetItem = v;
+          activeMovieSheetKind = kind === "tv" ? "tv" : "movie";
+          activeSeriesItem = activeMovieSheetKind === "tv" ? v : null;
+          selectedSeriesEpisode = null;
           movieSheetOpener = openerEl || document.activeElement;
           const reqId = ++movieSheetReqSeq;
 
           clearMovieSheetTrailer();
           if (movieSheetErr) movieSheetErr.style.display = "none";
-          if (movieSheetCreateBtn) movieSheetCreateBtn.disabled = false;
-          if (movieSheetCreateLabel) movieSheetCreateLabel.textContent = "Buat Room Privat";
+          if (movieSheetEpisodesWrap) {
+            movieSheetEpisodesWrap.style.display = activeMovieSheetKind === "tv" ? "grid" : "none";
+          }
+          syncMovieSheetCreateState();
 
-          applyMovieSheetContent(v);
+          applyMovieSheetContent(v, activeMovieSheetKind);
           document.body.classList.add("modal-lock");
           movieSheetModal.classList.add("is-open");
+          movieSheetCard.scrollTop = 0;
 
           if (window.gsap && !reducedMotion) {
             const tl = window.gsap.timeline({ defaults: { overwrite: "auto" } });
@@ -2276,8 +2241,21 @@ export function renderHomePage(opts: {
               .fromTo(".movie-sheet-poster-frame", { y: 14, scale: 0.94, autoAlpha: 0 }, { y: 0, scale: 1, autoAlpha: 1, duration: 0.38, ease: "power3.out", clearProps: "transform" }, 0.1);
           }
 
-          if (movieSheetCreateBtn) movieSheetCreateBtn.focus();
-          loadMovieSheetTrailer(v, reqId);
+          if (activeMovieSheetKind === "tv") {
+            if (seriesEpCount) seriesEpCount.textContent = "";
+            if (seriesSeasonSelect) {
+              seriesSeasonSelect.textContent = "";
+              const loadingOpt = document.createElement("option");
+              loadingOpt.textContent = "Memuat season...";
+              seriesSeasonSelect.appendChild(loadingOpt);
+              seriesSeasonSelect.disabled = true;
+            }
+            if (movieSheetCloseX) movieSheetCloseX.focus();
+            loadSeriesEpisodesIntoModal(v, undefined);
+          } else if (movieSheetCreateBtn) {
+            movieSheetCreateBtn.focus();
+          }
+          loadMovieSheetTrailer(v, activeMovieSheetKind, reqId);
         }
 
         function closeMovieSheet(restoreFocus = true) {
@@ -2286,6 +2264,8 @@ export function renderHomePage(opts: {
           clearMovieSheetTrailer();
           const prevOpener = movieSheetOpener;
           activeMovieSheetItem = null;
+          activeSeriesItem = null;
+          selectedSeriesEpisode = null;
           movieSheetOpener = null;
 
           const finish = () => {
@@ -2304,7 +2284,6 @@ export function renderHomePage(opts: {
           }
         }
 
-        if (movieSheetCloseBtn) movieSheetCloseBtn.addEventListener("click", () => closeMovieSheet(true));
         if (movieSheetCloseX) movieSheetCloseX.addEventListener("click", () => closeMovieSheet(true));
         if (movieSheetMuteBtn) movieSheetMuteBtn.addEventListener("click", () => setMovieSheetMuted(!movieSheetMuted));
         if (movieSheetStage) {
@@ -2322,7 +2301,7 @@ export function renderHomePage(opts: {
           movieSheetModal.addEventListener("keydown", (e) => {
             if (e.key !== "Tab" || !movieSheetModal.classList.contains("is-open")) return;
             const focusables = Array.from(
-              movieSheetCard.querySelectorAll('button:not([disabled]):not([style*="display:none"]):not([style*="display: none"]), a[href], input, select, [tabindex]:not([tabindex="-1"])'),
+              movieSheetCard.querySelectorAll('button:not([disabled]):not([style*="display:none"]):not([style*="display: none"]), a[href], input, select:not([disabled]), [tabindex]:not([tabindex="-1"])'),
             ).filter((el) => el.offsetParent !== null);
             if (!focusables.length) return;
             const first = focusables[0];
@@ -2339,8 +2318,12 @@ export function renderHomePage(opts: {
         if (movieSheetCreateBtn) {
           movieSheetCreateBtn.addEventListener("click", () => {
             if (!activeMovieSheetItem) return;
+            const targetId = activeMovieSheetKind === "tv"
+              ? (selectedSeriesEpisode ? selectedSeriesEpisode.id : "")
+              : activeMovieSheetItem.id;
+            if (!targetId) return;
             createPrivateRoom(
-              activeMovieSheetItem.id,
+              targetId,
               movieSheetCreateBtn,
               movieSheetCreateLabel,
               "Buat Room Privat",
@@ -2550,45 +2533,35 @@ export function renderHomePage(opts: {
         document.addEventListener("keydown", (e) => {
           if (e.key === "Escape") {
             if (movieSheetModal && movieSheetModal.classList.contains("is-open")) closeMovieSheet(true);
-            else if (seriesModal && seriesModal.classList.contains("is-open")) closeSeriesModal(true);
             else if (modal.classList.contains("is-open")) closeModal(true);
           }
         });
 
-        function closeSeriesModal(restoreFocus = true) {
-          if (!seriesModal || !seriesModal.classList.contains("is-open")) return;
-          const finish = () => {
-            seriesModal.classList.remove("is-open");
-            document.body.classList.remove("modal-lock");
-            if (window.gsap) window.gsap.set([seriesModal, seriesModalCard], { clearProps: "all" });
-            if (restoreFocus && seriesQuickInput) seriesQuickInput.focus();
-          };
-          if (window.gsap && !reducedMotion && seriesModalCard) {
-            window.gsap.to(seriesModalCard, { y: 12, scale: 0.98, autoAlpha: 0, duration: 0.18, ease: "power2.in", overwrite: "auto" });
-            window.gsap.to(seriesModal, { autoAlpha: 0, duration: 0.2, ease: "power2.in", overwrite: "auto", onComplete: finish });
-          } else {
-            finish();
+        function selectSeriesEpisode(ep, clickedRow) {
+          selectedSeriesEpisode = ep;
+          if (movieSheetErr) movieSheetErr.style.display = "none";
+          if (seriesEpList) {
+            for (const row of seriesEpList.querySelectorAll(".series-ep-row")) {
+              const active = row === clickedRow;
+              row.classList.toggle("is-selected", active);
+              row.setAttribute("aria-selected", String(active));
+            }
           }
-        }
-
-        function setSeriesBackdrop(thumbUrl) {
-          if (!seriesModalBg) return;
-          if (thumbUrl) {
-            const hi = thumbUrl.replace(/=s\\d+/, "=s1280");
-            seriesModalBg.src = hi;
-            seriesModalBg.onerror = () => {
-              if (seriesModalBg.src !== thumbUrl) seriesModalBg.src = thumbUrl;
-              else seriesModalBg.style.display = "none";
-            };
-            seriesModalBg.style.display = "block";
-          } else {
-            seriesModalBg.style.display = "none";
+          syncMovieSheetCreateState();
+          if (movieSheetCreateBtn && window.gsap && !reducedMotion) {
+            window.gsap.fromTo(
+              movieSheetCreateBtn,
+              { scale: 0.97 },
+              { scale: 1, duration: 0.28, ease: "back.out(1.8)", overwrite: "auto", clearProps: "transform" },
+            );
           }
         }
 
         function renderSeriesEpisodes(episodes) {
           if (!seriesEpList) return;
           seriesEpList.textContent = "";
+          selectedSeriesEpisode = null;
+          syncMovieSheetCreateState();
           if (seriesEpCount) seriesEpCount.textContent = episodes.length + " episode";
           if (!episodes.length) {
             const empty = document.createElement("div");
@@ -2599,8 +2572,11 @@ export function renderHomePage(opts: {
           }
           const rows = [];
           episodes.forEach((ep, idx) => {
-            const row = document.createElement("div");
+            const row = document.createElement("button");
+            row.type = "button";
             row.className = "series-ep-row";
+            row.setAttribute("role", "option");
+            row.setAttribute("aria-selected", "false");
 
             const num = document.createElement("span");
             num.className = "series-ep-num mono";
@@ -2611,8 +2587,8 @@ export function renderHomePage(opts: {
             if (ep.thumbnailLink) {
               const img = document.createElement("img");
               img.src = ep.thumbnailLink;
-              img.width = 240;
-              img.height = 135;
+              img.width = 160;
+              img.height = 90;
               img.alt = cleanTitle(ep.name);
               img.referrerPolicy = "no-referrer";
               img.loading = "lazy";
@@ -2622,7 +2598,7 @@ export function renderHomePage(opts: {
               thumb.classList.add("is-empty");
             }
             const dur = fmtDuration(ep.videoMediaMetadata?.durationMillis);
-            if (dur) {
+            if (dur && ep.thumbnailLink) {
               const badge = document.createElement("span");
               badge.className = "drive-dur mono";
               badge.textContent = dur;
@@ -2641,29 +2617,22 @@ export function renderHomePage(opts: {
             meta.textContent = [dur, fmtBytes(ep.size)].filter(Boolean).join(" | ") || "VIDEO";
             info.append(title, meta);
 
-            const playBtn = document.createElement("button");
-            playBtn.type = "button";
-            playBtn.className = "btn btn-primary series-ep-play";
-            playBtn.textContent = "Tonton";
-            playBtn.addEventListener("click", (e) => {
-              e.stopPropagation();
-              createPrivateRoom(ep.id, playBtn, null, "Tonton", seriesModalErr);
-            });
+            const check = document.createElement("span");
+            check.className = "series-ep-check";
+            check.setAttribute("aria-hidden", "true");
+            check.innerHTML = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-6.5" /></svg>';
 
-            row.addEventListener("click", () => {
-              closeSeriesModal(false);
-              selectVideo(ep, { fromShelf: true });
-            });
+            row.addEventListener("click", () => selectSeriesEpisode(ep, row));
 
-            row.append(num, thumb, info, playBtn);
+            row.append(num, thumb, info, check);
             seriesEpList.appendChild(row);
             rows.push(row);
           });
           if (rows.length && window.gsap && !reducedMotion) {
             window.gsap.fromTo(
               rows,
-              { y: 12, autoAlpha: 0 },
-              { y: 0, autoAlpha: 1, duration: 0.3, stagger: 0.03, ease: "power2.out", overwrite: "auto", clearProps: "transform" },
+              { y: 10, autoAlpha: 0 },
+              { y: 0, autoAlpha: 1, duration: 0.28, stagger: 0.025, ease: "power2.out", overwrite: "auto", clearProps: "transform" },
             );
           }
         }
@@ -2683,18 +2652,20 @@ export function renderHomePage(opts: {
 
         async function loadSeriesEpisodesIntoModal(series, seasonId) {
           if (!seriesEpList) return;
-          if (seriesModalErr) seriesModalErr.style.display = "none";
+          if (movieSheetErr) movieSheetErr.style.display = "none";
+          selectedSeriesEpisode = null;
+          syncMovieSheetCreateState();
           seriesEpList.textContent = "";
-          for (let i = 0; i < 4; i++) {
+          for (let i = 0; i < 3; i++) {
             const sk = document.createElement("div");
             sk.className = "series-ep-skeleton";
             seriesEpList.appendChild(sk);
           }
-          if (seriesModalStatus) seriesModalStatus.textContent = "Memuat season dan episode...";
           try {
             const data = await fetchSeriesSeason(series.id, seasonId);
-            if (!activeSeriesItem || activeSeriesItem.id !== series.id) return;
+            if (!activeMovieSheetItem || activeMovieSheetKind !== "tv" || activeMovieSheetItem.id !== series.id) return;
             const seasons = Array.isArray(data.seasons) ? data.seasons : [];
+            series._seasonCount = seasons.length;
             if (seriesSeasonSelect) {
               seriesSeasonSelect.textContent = "";
               for (const s of seasons) {
@@ -2709,46 +2680,16 @@ export function renderHomePage(opts: {
             const eps = Array.isArray(data.episodes) ? data.episodes : [];
             if (!series.thumbnailLink && eps[0]?.thumbnailLink) {
               series.thumbnailLink = eps[0].thumbnailLink;
-              setSeriesBackdrop(series.thumbnailLink);
             }
-            if (seriesModalStatus) {
-              seriesModalStatus.textContent = seasons.length + " season tersedia";
-            }
+            applyMovieSheetContent(series, "tv");
             renderSeriesEpisodes(eps);
           } catch (err) {
             seriesEpList.textContent = "";
-            if (seriesModalStatus) seriesModalStatus.textContent = "Gagal memuat series";
-            if (seriesModalErr) {
-              seriesModalErr.textContent = err.message;
-              seriesModalErr.style.display = "block";
+            if (movieSheetErr) {
+              movieSheetErr.textContent = err.message;
+              movieSheetErr.style.display = "block";
             }
           }
-        }
-
-        function openSeriesModal(series) {
-          if (!seriesModal) return;
-          activeSeriesItem = series;
-          applyTmdbToSeriesModal(series);
-          if (seriesEpCount) seriesEpCount.textContent = "";
-          if (seriesSeasonSelect) {
-            seriesSeasonSelect.textContent = "";
-            const loadingOpt = document.createElement("option");
-            loadingOpt.textContent = "Memuat season...";
-            seriesSeasonSelect.appendChild(loadingOpt);
-            seriesSeasonSelect.disabled = true;
-          }
-          document.body.classList.add("modal-lock");
-          seriesModal.classList.add("is-open");
-          if (window.gsap && !reducedMotion && seriesModalCard) {
-            window.gsap.fromTo(seriesModal, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.24, ease: "power2.out", overwrite: "auto" });
-            window.gsap.fromTo(
-              seriesModalCard,
-              { y: 20, scale: 0.97, autoAlpha: 0 },
-              { y: 0, scale: 1, autoAlpha: 1, duration: 0.34, ease: "power3.out", overwrite: "auto" },
-            );
-          }
-          if (closeSeriesModalBtn) closeSeriesModalBtn.focus();
-          loadSeriesEpisodesIntoModal(series, undefined);
         }
 
         function renderSeriesCard(s) {
@@ -2825,7 +2766,7 @@ export function renderHomePage(opts: {
           body.append(title, overview);
 
           card.append(media, body);
-          card.addEventListener("click", () => openSeriesModal(s));
+          card.addEventListener("click", () => openMovieSheet(s, card, "tv"));
           return card;
         }
 
@@ -2934,12 +2875,10 @@ export function renderHomePage(opts: {
             if (seriesQuickInput) seriesQuickInput.blur();
           });
         }
-        if (closeSeriesModalBtn) closeSeriesModalBtn.addEventListener("click", () => closeSeriesModal(true));
-        if (seriesModal) seriesModal.addEventListener("click", (e) => { if (e.target === seriesModal) closeSeriesModal(true); });
         if (seriesSeasonSelect) {
           seriesSeasonSelect.addEventListener("change", () => {
-            if (activeSeriesItem && seriesSeasonSelect.value) {
-              loadSeriesEpisodesIntoModal(activeSeriesItem, seriesSeasonSelect.value);
+            if (activeMovieSheetItem && activeMovieSheetKind === "tv" && seriesSeasonSelect.value) {
+              loadSeriesEpisodesIntoModal(activeMovieSheetItem, seriesSeasonSelect.value);
             }
           });
         }
@@ -3349,65 +3288,6 @@ export function renderHomePage(opts: {
       color: rgba(255, 255, 255, 0.24);
       user-select: none;
     }
-    .series-modal-card {
-      max-width: 760px;
-      padding: 0;
-      overflow: hidden;
-      gap: 0;
-    }
-    .series-modal-hero {
-      position: relative;
-      min-height: 136px;
-      display: flex;
-      align-items: flex-end;
-      background: linear-gradient(135deg, #270C12 0%, #14141B 68%);
-      overflow: hidden;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-    }
-    .series-modal-bg {
-      display: none;
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      opacity: 0.45;
-      pointer-events: none;
-    }
-    .series-modal-scrim {
-      position: absolute;
-      inset: 0;
-      background: linear-gradient(180deg, rgba(16, 16, 22, 0.35) 0%, rgba(20, 20, 27, 0.96) 100%);
-      pointer-events: none;
-    }
-    .series-modal-hero-inner {
-      position: relative;
-      z-index: 2;
-      width: 100%;
-      padding: 18px 18px 14px;
-      display: flex;
-      align-items: flex-start;
-      justify-content: space-between;
-      gap: 12px;
-    }
-    .series-modal-title {
-      margin-top: 8px;
-      font-size: clamp(20px, 3.6vw, 26px);
-      font-weight: 800;
-      line-height: 1.16;
-      color: #FFFFFF;
-    }
-    .series-modal-overview {
-      margin: 6px 0 0;
-      font-size: 13px;
-      line-height: 1.48;
-      color: #D2D5E0;
-      display: -webkit-box;
-      -webkit-line-clamp: 2;
-      -webkit-box-orient: vertical;
-      overflow: hidden;
-      max-width: 60ch;
-    }
     .nf-rating-pill {
       display: inline-flex;
       align-items: center;
@@ -3526,55 +3406,79 @@ export function renderHomePage(opts: {
       -webkit-box-orient: vertical;
       overflow: hidden;
     }
-    .series-season-bar {
-      padding: 12px 18px;
+    .movie-sheet-episodes-wrap {
+      display: grid;
+      gap: 10px;
+      padding-top: 12px;
+      border-top: 1px solid rgba(255, 255, 255, 0.09);
+      min-width: 0;
+    }
+    .movie-sheet-ep-bar {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
+      gap: 10px;
       flex-wrap: wrap;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-      background: rgba(255, 255, 255, 0.02);
+    }
+    .movie-sheet-ep-heading {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 800;
+      color: #FFFFFF;
+    }
+    .movie-sheet-season-select {
+      min-height: 36px;
+      padding: 6px 32px 6px 12px;
+      font-size: 12.5px;
     }
     .series-ep-list {
-      flex: 1 1 0%;
-      min-height: 180px;
+      max-height: 210px;
       overflow-y: auto;
+      overscroll-behavior: contain;
       -webkit-overflow-scrolling: touch;
-      padding: 12px 16px 16px;
       display: grid;
       grid-template-columns: minmax(0, 1fr);
-      gap: 10px;
+      gap: 8px;
       align-content: start;
+      padding-right: 2px;
     }
     .series-ep-row {
+      width: 100%;
       display: flex;
       align-items: center;
-      gap: 12px;
-      padding: 10px;
-      border-radius: var(--radius-sm);
+      gap: 10px;
+      padding: 8px 10px;
+      text-align: left;
+      font-family: inherit;
+      color: var(--text);
+      border-radius: 12px;
       border: 1px solid rgba(255, 255, 255, 0.08);
       background: #1A1A23;
       cursor: pointer;
       min-width: 0;
-      transition: transform 200ms var(--ease), border-color 200ms var(--ease), background-color 200ms var(--ease);
+      transition: transform 180ms var(--ease), border-color 180ms var(--ease), background-color 180ms var(--ease), box-shadow 180ms var(--ease);
     }
     .series-ep-row:hover {
-      border-color: rgba(229, 9, 20, 0.6);
-      background: #20202C;
-      transform: translateY(-1px);
+      border-color: rgba(255, 255, 255, 0.24);
+      background: #22222E;
+    }
+    .series-ep-row.is-selected {
+      border-color: rgba(229, 9, 20, 0.85);
+      background: linear-gradient(135deg, rgba(229, 9, 20, 0.18) 0%, #1F1820 100%);
+      box-shadow: 0 6px 18px rgba(229, 9, 20, 0.18);
     }
     .series-ep-num {
-      font-size: 13px;
+      font-size: 12px;
       font-weight: 700;
       color: var(--muted);
-      width: 24px;
+      width: 22px;
       text-align: center;
       flex-shrink: 0;
     }
+    .series-ep-row.is-selected .series-ep-num { color: #FFFFFF; }
     .series-ep-thumb {
       position: relative;
-      width: 112px;
+      width: 76px;
       aspect-ratio: 16 / 9;
       border-radius: 7px;
       overflow: hidden;
@@ -3587,7 +3491,7 @@ export function renderHomePage(opts: {
       inset: 0;
       display: grid;
       place-items: center;
-      font-size: 11px;
+      font-size: 10px;
       font-weight: 700;
       color: var(--muted);
     }
@@ -3601,28 +3505,40 @@ export function renderHomePage(opts: {
       flex: 1 1 0%;
       min-width: 0;
       display: grid;
-      gap: 3px;
+      gap: 2px;
     }
     .series-ep-title {
-      font-size: 13.5px;
+      font-size: 13px;
       font-weight: 700;
-      line-height: 1.32;
+      line-height: 1.3;
       color: #FFFFFF;
       display: -webkit-box;
-      -webkit-line-clamp: 2;
+      -webkit-line-clamp: 1;
       -webkit-box-orient: vertical;
       overflow: hidden;
       overflow-wrap: anywhere;
     }
-    .series-ep-play {
-      min-height: 36px;
-      padding: 6px 12px;
-      font-size: 12.5px;
+    .series-ep-check {
+      width: 22px;
+      height: 22px;
+      border-radius: 999px;
+      border: 1.5px solid rgba(255, 255, 255, 0.24);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
       flex-shrink: 0;
+      color: transparent;
+      transition: background-color 180ms var(--ease), border-color 180ms var(--ease), color 180ms var(--ease), transform 180ms var(--spring);
+    }
+    .series-ep-row.is-selected .series-ep-check {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #FFFFFF;
+      transform: scale(1.06);
     }
     .series-ep-skeleton {
-      height: 76px;
-      border-radius: var(--radius-sm);
+      height: 58px;
+      border-radius: 12px;
       border: 1px solid var(--border);
       background: var(--surface-low);
       position: relative;
@@ -3635,11 +3551,9 @@ export function renderHomePage(opts: {
       background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.06) 50%, transparent 100%);
       animation: skelSweep 1.2s var(--ease) infinite;
     }
-    @media (max-width: 520px) {
+    @media (max-width: 440px) {
       .series-ep-num { display: none; }
-      .series-ep-thumb { width: 88px; }
-      .series-ep-row { gap: 9px; padding: 8px; }
-      .series-ep-play { padding: 6px 10px; font-size: 12px; }
+      .series-ep-thumb { width: 68px; }
     }
     .nf-quick-search {
       position: relative;
@@ -4094,8 +4008,8 @@ export function renderHomePage(opts: {
       position: absolute;
       top: 50%;
       left: 50%;
-      width: 132%;
-      height: 132%;
+      width: 152%;
+      height: 152%;
       border: 0;
       transform: translate(-50%, -50%);
       pointer-events: none;
@@ -4249,19 +4163,12 @@ export function renderHomePage(opts: {
       font-weight: 700;
       box-shadow: 0 12px 28px rgba(229, 9, 20, 0.34);
     }
-    .movie-sheet-cta-secondary {
-      width: 100%;
-      min-height: 46px;
-      border-radius: 999px;
-      font-size: 14px;
-      font-weight: 600;
-      background: rgba(255, 255, 255, 0.08);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      color: #E6E8F0;
-    }
-    .movie-sheet-cta-secondary:hover {
-      background: rgba(255, 255, 255, 0.14);
-      color: #FFFFFF;
+    .movie-sheet-cta-primary:disabled {
+      background: rgba(255, 255, 255, 0.09);
+      color: rgba(255, 255, 255, 0.45);
+      box-shadow: none;
+      cursor: not-allowed;
+      opacity: 1;
     }
 
     @media (min-width: 520px) {
