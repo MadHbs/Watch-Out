@@ -1313,6 +1313,7 @@ export function renderHomePage(opts: {
         const seriesEpList = document.getElementById("series-episode-list");
         const movieSheetModal = document.getElementById("movie-sheet-modal");
         const movieSheetCard = movieSheetModal ? movieSheetModal.querySelector(".movie-sheet-card") : null;
+        const movieSheetStage = movieSheetModal ? movieSheetModal.querySelector(".movie-sheet-stage") : null;
         const movieSheetBg = document.getElementById("movie-sheet-bg");
         const movieSheetTrailerWrap = document.getElementById("movie-sheet-trailer-wrap");
         const movieSheetMuteBtn = document.getElementById("movie-sheet-mute-btn");
@@ -2050,6 +2051,17 @@ export function renderHomePage(opts: {
           return card;
         }
 
+        function sendTrailerCmd(func, args = []) {
+          const iframe = movieSheetTrailerWrap ? movieSheetTrailerWrap.querySelector("iframe") : null;
+          if (!iframe || !iframe.contentWindow) return;
+          try {
+            iframe.contentWindow.postMessage(
+              JSON.stringify({ event: "command", func, args }),
+              "*",
+            );
+          } catch {}
+        }
+
         function setMovieSheetMuted(muted) {
           movieSheetMuted = muted;
           if (movieSheetVolOff) movieSheetVolOff.style.display = muted ? "block" : "none";
@@ -2058,14 +2070,12 @@ export function renderHomePage(opts: {
             movieSheetMuteBtn.setAttribute("aria-pressed", String(!muted));
             movieSheetMuteBtn.setAttribute("aria-label", muted ? "Aktifkan suara trailer" : "Bisukan trailer");
           }
-          const iframe = movieSheetTrailerWrap ? movieSheetTrailerWrap.querySelector("iframe") : null;
-          if (iframe && iframe.contentWindow) {
-            try {
-              iframe.contentWindow.postMessage(
-                JSON.stringify({ event: "command", func: muted ? "mute" : "unMute", args: [] }),
-                "*",
-              );
-            } catch {}
+          if (muted) {
+            sendTrailerCmd("mute");
+          } else {
+            sendTrailerCmd("unMute");
+            sendTrailerCmd("setVolume", [100]);
+            sendTrailerCmd("playVideo");
           }
         }
 
@@ -2083,7 +2093,7 @@ export function renderHomePage(opts: {
           const iframe = document.createElement("iframe");
           const embedParams = new URLSearchParams({
             autoplay: "1",
-            mute: "0",
+            mute: "1",
             controls: "0",
             rel: "0",
             modestbranding: "1",
@@ -2091,20 +2101,29 @@ export function renderHomePage(opts: {
             loop: "1",
             playlist: youtubeKey,
             enablejsapi: "1",
+            origin: location.origin,
             iv_load_policy: "3",
             disablekb: "1",
           });
-          iframe.src = "https://www.youtube-nocookie.com/embed/" + encodeURIComponent(youtubeKey) + "?" + embedParams.toString();
+          iframe.src = "https://www.youtube.com/embed/" + encodeURIComponent(youtubeKey) + "?" + embedParams.toString();
           iframe.title = label || "Official Trailer";
           iframe.className = "movie-sheet-trailer-iframe";
-          iframe.allow = "autoplay; encrypted-media; picture-in-picture";
+          iframe.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share";
           iframe.referrerPolicy = "strict-origin-when-cross-origin";
           iframe.setAttribute("tabindex", "-1");
           iframe.addEventListener("load", () => {
             movieSheetTrailerWrap.classList.add("is-ready");
+            try {
+              iframe.contentWindow.postMessage(JSON.stringify({ event: "listening", id: 1 }), "*");
+            } catch {}
+            sendTrailerCmd("mute");
+            sendTrailerCmd("playVideo");
+            setTimeout(() => {
+              if (movieSheetTrailerWrap.contains(iframe)) sendTrailerCmd("playVideo");
+            }, 350);
           });
           movieSheetTrailerWrap.appendChild(iframe);
-          setMovieSheetMuted(false);
+          setMovieSheetMuted(true);
           if (movieSheetMuteBtn) movieSheetMuteBtn.style.display = "inline-flex";
         }
 
@@ -2288,6 +2307,14 @@ export function renderHomePage(opts: {
         if (movieSheetCloseBtn) movieSheetCloseBtn.addEventListener("click", () => closeMovieSheet(true));
         if (movieSheetCloseX) movieSheetCloseX.addEventListener("click", () => closeMovieSheet(true));
         if (movieSheetMuteBtn) movieSheetMuteBtn.addEventListener("click", () => setMovieSheetMuted(!movieSheetMuted));
+        if (movieSheetStage) {
+          movieSheetStage.addEventListener("click", (e) => {
+            if (e.target.closest("button")) return;
+            if (movieSheetTrailerWrap && movieSheetTrailerWrap.querySelector("iframe")) {
+              setMovieSheetMuted(!movieSheetMuted);
+            }
+          });
+        }
         if (movieSheetModal) {
           movieSheetModal.addEventListener("click", (e) => {
             if (e.target === movieSheetModal) closeMovieSheet(true);
