@@ -25,7 +25,7 @@ import {
 } from "../src/drive.ts";
 import { RoomStore } from "../src/rooms.ts";
 import { createHandler, resolveRedisConfig } from "../src/server.ts";
-import { clearTmdbMemoryCache, lookupTmdbMetadata, parseMediaQuery } from "../src/tmdb.ts";
+import { clearTmdbMemoryCache, lookupTmdbMetadata, lookupTmdbTrailer, parseMediaQuery } from "../src/tmdb.ts";
 
 function assertEquals<T>(actual: T, expected: T): void {
   if (actual !== expected) {
@@ -2164,4 +2164,66 @@ Deno.test("Hybrid admin + personal Drive source switcher toggles catalog, OAuth 
     }),
   );
   assertEquals(delRes.status, 200);
+});
+
+Deno.test("TMDB trailer lookup picks best official YouTube trailer and /api/metadata/trailer enforces auth", async () => {
+  clearTmdbMemoryCache();
+  let videoFetches = 0;
+  const mockFetch: typeof fetch = (input) => {
+    const url = new URL(String(input));
+    if (url.pathname === "/3/movie/157336/videos") {
+      videoFetches++;
+      return Promise.resolve(
+        Response.json({
+          results: [
+            { site: "Vimeo", type: "Trailer", official: true, key: "9999999", name: "Vimeo Trailer" },
+            { site: "YouTube", type: "Teaser", official: true, key: "teaserKey123", name: "Official Teaser", iso_639_1: "en" },
+            { site: "YouTube", type: "Trailer", official: true, key: "zSWdZVtXT7E", name: "Official Trailer", iso_639_1: "en" },
+            { site: "YouTube", type: "Trailer", official: false, key: "bad<script>", name: "Invalid Key" },
+          ],
+        }),
+      );
+    }
+    return Promise.resolve(Response.json({ results: [] }));
+  };
+
+  const bearer = "eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJ0ZXN0In0.sig";
+  const trailer = await lookupTmdbTrailer(157336, "movie", bearer, mockFetch);
+  assertEquals(trailer?.youtubeKey, "zSWdZVtXT7E");
+  assertEquals(trailer?.name, "Official Trailer");
+
+  // Second call hits in-memory cache (no extra TMDB subrequest).
+  const cached = await lookupTmdbTrailer(157336, "movie", bearer, mockFetch);
+  assertEquals(cached?.youtubeKey, "zSWdZVtXT7E");
+  assertEquals(videoFetches, 1);
+
+  const sessions = new SessionStore({
+    clientId: "cid",
+    clientSecret: "csec",
+    sessionSecret: "trailer-test-secret-1234567890",
+    appUsers: parseAppUsers("Jihan:pass-j"),
+  });
+  const handler = createHandler({
+    sessions,
+    rooms: new RoomStore(),
+    fetchFn: mockFetch,
+    tmdbToken: bearer,
+  });
+
+  // Unauthenticated rejected.
+  assertEquals((await handler(new Request("http://localhost/api/metadata/trailer?tmdbId=157336&kind=movie"))).status, 401);
+
+  const appCookie = (await sessions.createAppCookie("Jihan")).split(";")[0];
+  // Invalid ID rejected.
+  assertEquals(
+    (await handler(new Request("http://localhost/api/metadata/trailer?tmdbId=abc", { headers: { cookie: appCookie } }))).status,
+    400,
+  );
+  // Valid ID returns cached YouTube trailer.
+  const okRes = await handler(
+    new Request("http://localhost/api/metadata/trailer?tmdbId=157336&kind=movie", { headers: { cookie: appCookie } }),
+  );
+  assertEquals(okRes.status, 200);
+  const data = await okRes.json() as { trailer: { youtubeKey: string; name: string } | null };
+  assertEquals(data.trailer?.youtubeKey, "zSWdZVtXT7E");
 });

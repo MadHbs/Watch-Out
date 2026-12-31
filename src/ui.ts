@@ -1037,6 +1037,63 @@ export function renderHomePage(opts: {
 
       ${DRIVE_MODAL_HTML}
 
+      <div id="movie-sheet-modal" class="modal-backdrop movie-sheet-backdrop" role="dialog" aria-modal="true" aria-labelledby="movie-sheet-title">
+        <div class="movie-sheet-card">
+          <div class="movie-sheet-stage">
+            <span class="movie-sheet-handle" aria-hidden="true"></span>
+            <img id="movie-sheet-bg" class="movie-sheet-bg" alt="" referrerpolicy="no-referrer" />
+            <div id="movie-sheet-trailer-wrap" class="movie-sheet-trailer-wrap" aria-hidden="true"></div>
+            <div class="movie-sheet-scrim" aria-hidden="true"></div>
+            <button id="movie-sheet-close-x" class="movie-sheet-icon-btn movie-sheet-close-x" type="button" aria-label="Tutup detail film">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <path d="M4 4l8 8M12 4l-8 8" />
+              </svg>
+            </button>
+            <button id="movie-sheet-mute-btn" class="movie-sheet-icon-btn movie-sheet-mute-btn" type="button" aria-label="Aktifkan suara trailer" aria-pressed="false" style="display:none;">
+              <svg id="movie-sheet-vol-off" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M11 5L6 9H2v6h4l5 4V5z" />
+                <line x1="23" y1="9" x2="17" y2="15" />
+                <line x1="17" y1="9" x2="23" y2="15" />
+              </svg>
+              <svg id="movie-sheet-vol-on" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:none;">
+                <path d="M11 5L6 9H2v6h4l5 4V5z" />
+                <path d="M15.54 8.46a5 5 0 010 7.07" />
+                <path d="M19.07 4.93a10 10 0 010 14.14" />
+              </svg>
+            </button>
+            <div class="movie-sheet-poster-frame">
+              <img id="movie-sheet-poster" class="movie-sheet-poster" width="240" height="360" alt="" referrerpolicy="no-referrer" />
+              <div id="movie-sheet-poster-empty" class="movie-sheet-poster-empty" style="display:none;">POSTER</div>
+            </div>
+          </div>
+          <div class="movie-sheet-body">
+            <h2 id="movie-sheet-title" class="movie-sheet-title">Film</h2>
+            <div class="movie-sheet-meta-row">
+              <span id="movie-sheet-rating" class="movie-sheet-rating mono" style="display:none;">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
+                </svg>
+                <span id="movie-sheet-rating-val"></span>
+              </span>
+              <span id="movie-sheet-quality" class="movie-sheet-chip mono" style="display:none;"></span>
+              <span id="movie-sheet-genre" class="movie-sheet-chip" style="display:none;"></span>
+              <span id="movie-sheet-dur" class="movie-sheet-chip mono" style="display:none;"></span>
+            </div>
+            <p id="movie-sheet-overview" class="movie-sheet-overview"></p>
+            <div id="movie-sheet-err" class="error-box" role="alert" style="display:none;"></div>
+            <div class="movie-sheet-actions">
+              <button id="movie-sheet-create-btn" class="btn btn-primary movie-sheet-cta-primary" type="button">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                  <path d="M3.5 2.2v11.6L13.5 8 3.5 2.2z" />
+                </svg>
+                <span id="movie-sheet-create-label">Buat Room Privat</span>
+              </button>
+              <button id="movie-sheet-close-btn" class="btn movie-sheet-cta-secondary" type="button">Tutup</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <div id="series-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="series-modal-title">
         <div class="modal-card series-modal-card">
           <div class="series-modal-hero">
@@ -1250,6 +1307,32 @@ export function renderHomePage(opts: {
         const seriesSeasonSelect = document.getElementById("series-season-select");
         const seriesEpCount = document.getElementById("series-ep-count");
         const seriesEpList = document.getElementById("series-episode-list");
+        const movieSheetModal = document.getElementById("movie-sheet-modal");
+        const movieSheetCard = movieSheetModal ? movieSheetModal.querySelector(".movie-sheet-card") : null;
+        const movieSheetBg = document.getElementById("movie-sheet-bg");
+        const movieSheetTrailerWrap = document.getElementById("movie-sheet-trailer-wrap");
+        const movieSheetMuteBtn = document.getElementById("movie-sheet-mute-btn");
+        const movieSheetVolOff = document.getElementById("movie-sheet-vol-off");
+        const movieSheetVolOn = document.getElementById("movie-sheet-vol-on");
+        const movieSheetCloseX = document.getElementById("movie-sheet-close-x");
+        const movieSheetPoster = document.getElementById("movie-sheet-poster");
+        const movieSheetPosterEmpty = document.getElementById("movie-sheet-poster-empty");
+        const movieSheetTitle = document.getElementById("movie-sheet-title");
+        const movieSheetRating = document.getElementById("movie-sheet-rating");
+        const movieSheetRatingVal = document.getElementById("movie-sheet-rating-val");
+        const movieSheetQuality = document.getElementById("movie-sheet-quality");
+        const movieSheetGenre = document.getElementById("movie-sheet-genre");
+        const movieSheetDur = document.getElementById("movie-sheet-dur");
+        const movieSheetOverview = document.getElementById("movie-sheet-overview");
+        const movieSheetErr = document.getElementById("movie-sheet-err");
+        const movieSheetCreateBtn = document.getElementById("movie-sheet-create-btn");
+        const movieSheetCreateLabel = document.getElementById("movie-sheet-create-label");
+        const movieSheetCloseBtn = document.getElementById("movie-sheet-close-btn");
+        const trailerCache = new Map();
+        let activeMovieSheetItem = null;
+        let movieSheetOpener = null;
+        let movieSheetMuted = true;
+        let movieSheetReqSeq = 0;
         const driveSeriesBar = document.getElementById("drive-series-bar");
         const driveSeriesSelect = document.getElementById("drive-series-select");
         const driveSeasonSelect = document.getElementById("drive-season-select");
@@ -1956,8 +2039,283 @@ export function renderHomePage(opts: {
           body.append(title, overview);
 
           card.append(media, body);
-          card.addEventListener("click", () => selectVideo(v, { fromShelf: true }));
+          card.addEventListener("click", () => {
+            selectVideo(v, { silent: true });
+            openMovieSheet(v, card);
+          });
           return card;
+        }
+
+        function setMovieSheetMuted(muted) {
+          movieSheetMuted = muted;
+          if (movieSheetVolOff) movieSheetVolOff.style.display = muted ? "block" : "none";
+          if (movieSheetVolOn) movieSheetVolOn.style.display = muted ? "none" : "block";
+          if (movieSheetMuteBtn) {
+            movieSheetMuteBtn.setAttribute("aria-pressed", String(!muted));
+            movieSheetMuteBtn.setAttribute("aria-label", muted ? "Aktifkan suara trailer" : "Bisukan trailer");
+          }
+          const iframe = movieSheetTrailerWrap ? movieSheetTrailerWrap.querySelector("iframe") : null;
+          if (iframe && iframe.contentWindow) {
+            try {
+              iframe.contentWindow.postMessage(
+                JSON.stringify({ event: "command", func: muted ? "mute" : "unMute", args: [] }),
+                "*",
+              );
+            } catch {}
+          }
+        }
+
+        function clearMovieSheetTrailer() {
+          if (movieSheetTrailerWrap) {
+            movieSheetTrailerWrap.textContent = "";
+            movieSheetTrailerWrap.classList.remove("is-ready");
+          }
+          if (movieSheetMuteBtn) movieSheetMuteBtn.style.display = "none";
+        }
+
+        function mountMovieSheetTrailer(youtubeKey, label) {
+          if (!movieSheetTrailerWrap || !youtubeKey) return;
+          clearMovieSheetTrailer();
+          const iframe = document.createElement("iframe");
+          const embedParams = new URLSearchParams({
+            autoplay: "1",
+            mute: "1",
+            controls: "0",
+            rel: "0",
+            modestbranding: "1",
+            playsinline: "1",
+            loop: "1",
+            playlist: youtubeKey,
+            enablejsapi: "1",
+            iv_load_policy: "3",
+            disablekb: "1",
+          });
+          iframe.src = "https://www.youtube-nocookie.com/embed/" + encodeURIComponent(youtubeKey) + "?" + embedParams.toString();
+          iframe.title = label || "Official Trailer";
+          iframe.className = "movie-sheet-trailer-iframe";
+          iframe.allow = "autoplay; encrypted-media; picture-in-picture";
+          iframe.referrerPolicy = "strict-origin-when-cross-origin";
+          iframe.setAttribute("tabindex", "-1");
+          iframe.addEventListener("load", () => {
+            movieSheetTrailerWrap.classList.add("is-ready");
+          });
+          movieSheetTrailerWrap.appendChild(iframe);
+          setMovieSheetMuted(true);
+          if (movieSheetMuteBtn) movieSheetMuteBtn.style.display = "inline-flex";
+        }
+
+        function applyMovieSheetContent(v) {
+          const meta = getTmdbMeta(v.id);
+          const displayTitle = formatCardTitle(meta, v.name);
+          if (movieSheetTitle) {
+            movieSheetTitle.textContent = displayTitle;
+            movieSheetTitle.title = v.name;
+          }
+
+          const posterSrc = (meta && (meta.posterUrl || meta.cardImageUrl)) || v.thumbnailLink || "";
+          if (movieSheetPoster && movieSheetPosterEmpty) {
+            if (posterSrc) {
+              movieSheetPoster.src = posterSrc;
+              movieSheetPoster.alt = displayTitle;
+              movieSheetPoster.style.display = "block";
+              movieSheetPosterEmpty.style.display = "none";
+              movieSheetPoster.onerror = () => {
+                if (v.thumbnailLink && movieSheetPoster.src !== v.thumbnailLink) {
+                  movieSheetPoster.src = v.thumbnailLink;
+                } else {
+                  movieSheetPoster.style.display = "none";
+                  movieSheetPosterEmpty.style.display = "grid";
+                }
+              };
+            } else {
+              movieSheetPoster.removeAttribute("src");
+              movieSheetPoster.style.display = "none";
+              movieSheetPosterEmpty.style.display = "grid";
+            }
+          }
+
+          const bgSrc = (meta && (meta.backdropUrl || meta.posterUrl)) ||
+            (v.thumbnailLink ? v.thumbnailLink.replace(/=s\\d+/, "=s1280") : "");
+          if (movieSheetBg) {
+            if (bgSrc) {
+              movieSheetBg.src = bgSrc;
+              movieSheetBg.style.display = "block";
+              movieSheetBg.onerror = () => { movieSheetBg.style.display = "none"; };
+            } else {
+              movieSheetBg.removeAttribute("src");
+              movieSheetBg.style.display = "none";
+            }
+          }
+
+          if (movieSheetRating && movieSheetRatingVal) {
+            if (meta && typeof meta.rating === "number" && meta.rating > 0) {
+              movieSheetRatingVal.textContent = meta.rating.toFixed(1);
+              movieSheetRating.style.display = "inline-flex";
+            } else {
+              movieSheetRating.style.display = "none";
+            }
+          }
+
+          if (movieSheetQuality) {
+            const qual = detectQualityBadge(v.name);
+            movieSheetQuality.textContent = qual.text;
+            movieSheetQuality.style.display = "inline-flex";
+          }
+
+          if (movieSheetGenre) {
+            const gText = meta && Array.isArray(meta.genres) && meta.genres.length ? meta.genres.slice(0, 2).join(", ") : "";
+            if (gText) {
+              movieSheetGenre.textContent = gText;
+              movieSheetGenre.style.display = "inline-flex";
+            } else {
+              movieSheetGenre.style.display = "none";
+            }
+          }
+
+          if (movieSheetDur) {
+            const durText = fmtDuration(v.videoMediaMetadata?.durationMillis) || fmtBytes(v.size);
+            if (durText) {
+              movieSheetDur.textContent = durText;
+              movieSheetDur.style.display = "inline-flex";
+            } else {
+              movieSheetDur.style.display = "none";
+            }
+          }
+
+          if (movieSheetOverview) {
+            movieSheetOverview.textContent = (meta && meta.overview)
+              ? meta.overview
+              : "Siap ditonton bareng secara sinkron. Tekan Buat Room Privat lalu bagikan link undangannya.";
+          }
+        }
+
+        async function loadMovieSheetTrailer(v, reqId) {
+          if (!isTmdbActive()) return;
+          let meta = getTmdbMeta(v.id);
+          if (!meta) {
+            try {
+              const res = await fetch("/api/metadata/lookup", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ items: [{ id: v.id, name: v.name, kind: "movie" }] }),
+              });
+              if (res.ok) {
+                const data = await res.json();
+                meta = data && data.metadata ? data.metadata[v.id] ?? null : null;
+                tmdbMap.set(v.id, meta);
+                if (meta) saveTmdbStorage();
+              }
+            } catch {}
+          }
+          if (reqId !== movieSheetReqSeq || !activeMovieSheetItem || activeMovieSheetItem.id !== v.id || !isTmdbActive()) return;
+          if (meta) applyMovieSheetContent(v);
+          if (!meta || !meta.tmdbId) return;
+
+          const tKey = "movie:" + meta.tmdbId;
+          let trailer = trailerCache.has(tKey) ? trailerCache.get(tKey) : undefined;
+          if (trailer === undefined) {
+            try {
+              const res = await fetch("/api/metadata/trailer?tmdbId=" + encodeURIComponent(String(meta.tmdbId)) + "&kind=movie");
+              if (res.ok) {
+                const data = await res.json();
+                trailer = data && data.trailer ? data.trailer : null;
+                trailerCache.set(tKey, trailer);
+              }
+            } catch {
+              trailer = null;
+            }
+          }
+          if (reqId !== movieSheetReqSeq || !activeMovieSheetItem || activeMovieSheetItem.id !== v.id || !isTmdbActive()) return;
+          if (trailer && trailer.youtubeKey) {
+            mountMovieSheetTrailer(trailer.youtubeKey, trailer.name);
+          }
+        }
+
+        function openMovieSheet(v, openerEl) {
+          if (!movieSheetModal || !movieSheetCard) return;
+          activeMovieSheetItem = v;
+          movieSheetOpener = openerEl || document.activeElement;
+          const reqId = ++movieSheetReqSeq;
+
+          clearMovieSheetTrailer();
+          if (movieSheetErr) movieSheetErr.style.display = "none";
+          if (movieSheetCreateBtn) movieSheetCreateBtn.disabled = false;
+          if (movieSheetCreateLabel) movieSheetCreateLabel.textContent = "Buat Room Privat";
+
+          applyMovieSheetContent(v);
+          document.body.classList.add("modal-lock");
+          movieSheetModal.classList.add("is-open");
+
+          if (window.gsap && !reducedMotion) {
+            const tl = window.gsap.timeline({ defaults: { overwrite: "auto" } });
+            tl.fromTo(movieSheetModal, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.24, ease: "power2.out" }, 0)
+              .fromTo(movieSheetCard, { y: 44, scale: 0.97, autoAlpha: 0 }, { y: 0, scale: 1, autoAlpha: 1, duration: 0.42, ease: "expo.out", clearProps: "transform" }, 0.02)
+              .fromTo(".movie-sheet-poster-frame", { y: 14, scale: 0.94, autoAlpha: 0 }, { y: 0, scale: 1, autoAlpha: 1, duration: 0.38, ease: "power3.out", clearProps: "transform" }, 0.1);
+          }
+
+          if (movieSheetCreateBtn) movieSheetCreateBtn.focus();
+          loadMovieSheetTrailer(v, reqId);
+        }
+
+        function closeMovieSheet(restoreFocus = true) {
+          if (!movieSheetModal || !movieSheetModal.classList.contains("is-open")) return;
+          movieSheetReqSeq++;
+          clearMovieSheetTrailer();
+          const prevOpener = movieSheetOpener;
+          activeMovieSheetItem = null;
+          movieSheetOpener = null;
+
+          const finish = () => {
+            movieSheetModal.classList.remove("is-open");
+            document.body.classList.remove("modal-lock");
+            if (window.gsap) window.gsap.set([movieSheetModal, movieSheetCard], { clearProps: "all" });
+            if (restoreFocus && prevOpener && typeof prevOpener.focus === "function") {
+              prevOpener.focus();
+            }
+          };
+          if (window.gsap && !reducedMotion && movieSheetCard) {
+            window.gsap.to(movieSheetCard, { y: 28, scale: 0.98, autoAlpha: 0, duration: 0.18, ease: "power2.in", overwrite: "auto" });
+            window.gsap.to(movieSheetModal, { autoAlpha: 0, duration: 0.2, ease: "power2.in", overwrite: "auto", onComplete: finish });
+          } else {
+            finish();
+          }
+        }
+
+        if (movieSheetCloseBtn) movieSheetCloseBtn.addEventListener("click", () => closeMovieSheet(true));
+        if (movieSheetCloseX) movieSheetCloseX.addEventListener("click", () => closeMovieSheet(true));
+        if (movieSheetMuteBtn) movieSheetMuteBtn.addEventListener("click", () => setMovieSheetMuted(!movieSheetMuted));
+        if (movieSheetModal) {
+          movieSheetModal.addEventListener("click", (e) => {
+            if (e.target === movieSheetModal) closeMovieSheet(true);
+          });
+          movieSheetModal.addEventListener("keydown", (e) => {
+            if (e.key !== "Tab" || !movieSheetModal.classList.contains("is-open")) return;
+            const focusables = Array.from(
+              movieSheetCard.querySelectorAll('button:not([disabled]):not([style*="display:none"]):not([style*="display: none"]), a[href], input, select, [tabindex]:not([tabindex="-1"])'),
+            ).filter((el) => el.offsetParent !== null);
+            if (!focusables.length) return;
+            const first = focusables[0];
+            const last = focusables[focusables.length - 1];
+            if (e.shiftKey && document.activeElement === first) {
+              e.preventDefault();
+              last.focus();
+            } else if (!e.shiftKey && document.activeElement === last) {
+              e.preventDefault();
+              first.focus();
+            }
+          });
+        }
+        if (movieSheetCreateBtn) {
+          movieSheetCreateBtn.addEventListener("click", () => {
+            if (!activeMovieSheetItem) return;
+            createPrivateRoom(
+              activeMovieSheetItem.id,
+              movieSheetCreateBtn,
+              movieSheetCreateLabel,
+              "Buat Room Privat",
+              movieSheetErr,
+            );
+          });
         }
 
         function maybeLoadMoreIfVisible() {
@@ -2160,7 +2518,8 @@ export function renderHomePage(opts: {
         modal.addEventListener("click", (e) => { if (e.target === modal) closeModal(true); });
         document.addEventListener("keydown", (e) => {
           if (e.key === "Escape") {
-            if (seriesModal && seriesModal.classList.contains("is-open")) closeSeriesModal(true);
+            if (movieSheetModal && movieSheetModal.classList.contains("is-open")) closeMovieSheet(true);
+            else if (seriesModal && seriesModal.classList.contains("is-open")) closeSeriesModal(true);
             else if (modal.classList.contains("is-open")) closeModal(true);
           }
         });
@@ -3624,6 +3983,248 @@ export function renderHomePage(opts: {
     }
 
     ${MODAL_CSS}
+
+    /* Movie Detail Bottom-Sheet Popup with Autoplay Trailer Backdrop */
+    .movie-sheet-backdrop {
+      align-items: flex-end;
+      justify-content: center;
+      padding: 12px 10px max(12px, env(safe-area-inset-bottom));
+      background: rgba(5, 5, 8, 0.78);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+    }
+    @media (min-width: 640px) {
+      .movie-sheet-backdrop {
+        align-items: center;
+        padding: 24px;
+      }
+    }
+    .movie-sheet-card {
+      position: relative;
+      width: 100%;
+      max-width: 468px;
+      max-height: min(92dvh, 720px);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      border-radius: 28px;
+      background: #121218;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 32px 84px rgba(0, 0, 0, 0.82);
+      display: flex;
+      flex-direction: column;
+    }
+    .movie-sheet-stage {
+      position: relative;
+      width: 100%;
+      height: clamp(238px, 34vh, 272px);
+      flex-shrink: 0;
+      overflow: hidden;
+      background: #0B0B10;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      padding-bottom: 14px;
+    }
+    .movie-sheet-handle {
+      position: absolute;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 6;
+      width: 38px;
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.36);
+      pointer-events: none;
+    }
+    .movie-sheet-bg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center 22%;
+      transform: scale(1.04);
+      filter: brightness(0.76);
+      z-index: 0;
+      pointer-events: none;
+    }
+    .movie-sheet-trailer-wrap {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      overflow: hidden;
+      opacity: 0;
+      transition: opacity 480ms var(--ease);
+      pointer-events: none;
+    }
+    .movie-sheet-trailer-wrap.is-ready {
+      opacity: 1;
+    }
+    .movie-sheet-trailer-iframe {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 140%;
+      height: 140%;
+      border: 0;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+    }
+    .movie-sheet-scrim {
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      background:
+        radial-gradient(ellipse 68% 60% at 50% 42%, rgba(18, 18, 24, 0.14) 0%, rgba(18, 18, 24, 0.62) 100%),
+        linear-gradient(180deg, rgba(10, 10, 14, 0.48) 0%, rgba(18, 18, 24, 0.16) 36%, rgba(18, 18, 24, 0.86) 82%, #121218 100%);
+      pointer-events: none;
+    }
+    .movie-sheet-icon-btn {
+      position: absolute;
+      z-index: 6;
+      width: 40px;
+      height: 40px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(12, 12, 18, 0.68);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      color: #FFFFFF;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+      transition: background-color 180ms var(--ease), border-color 180ms var(--ease), transform 160ms var(--spring);
+    }
+    .movie-sheet-icon-btn:hover {
+      background: rgba(26, 26, 36, 0.9);
+      border-color: rgba(255, 255, 255, 0.36);
+    }
+    .movie-sheet-icon-btn:active { transform: scale(0.94); }
+    .movie-sheet-close-x {
+      top: 12px;
+      right: 12px;
+    }
+    .movie-sheet-mute-btn {
+      bottom: 12px;
+      right: 12px;
+    }
+    .movie-sheet-poster-frame {
+      position: relative;
+      z-index: 4;
+      width: clamp(106px, 28vw, 128px);
+      aspect-ratio: 2 / 3;
+      border-radius: 14px;
+      overflow: hidden;
+      background: #1B1B24;
+      border: 1.5px solid rgba(255, 255, 255, 0.22);
+      box-shadow: 0 20px 44px rgba(0, 0, 0, 0.78);
+    }
+    .movie-sheet-poster {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center top;
+      display: block;
+    }
+    .movie-sheet-poster-empty {
+      width: 100%;
+      height: 100%;
+      display: grid;
+      place-items: center;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      color: var(--muted);
+    }
+    .movie-sheet-body {
+      padding: 8px 22px 22px;
+      display: grid;
+      gap: 12px;
+      text-align: center;
+      justify-items: center;
+    }
+    .movie-sheet-title {
+      margin: 0;
+      font-size: clamp(20px, 4.6vw, 24px);
+      font-weight: 800;
+      line-height: 1.2;
+      letter-spacing: -0.02em;
+      color: #FFFFFF;
+      text-wrap: balance;
+      max-width: 26ch;
+    }
+    .movie-sheet-meta-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .movie-sheet-rating {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(245, 197, 24, 0.16);
+      border: 1px solid rgba(245, 197, 24, 0.42);
+      color: #F5C518;
+      font-size: 12px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+    }
+    .movie-sheet-chip {
+      display: inline-flex;
+      align-items: center;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: #D8DBE6;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .movie-sheet-overview {
+      margin: 0;
+      max-width: 44ch;
+      font-size: 13.5px;
+      line-height: 1.55;
+      color: #C4C8D4;
+      display: -webkit-box;
+      -webkit-line-clamp: 4;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .movie-sheet-actions {
+      width: 100%;
+      display: grid;
+      gap: 10px;
+      margin-top: 6px;
+    }
+    .movie-sheet-cta-primary {
+      width: 100%;
+      min-height: 50px;
+      border-radius: 999px;
+      font-size: 15px;
+      font-weight: 700;
+      box-shadow: 0 12px 28px rgba(229, 9, 20, 0.34);
+    }
+    .movie-sheet-cta-secondary {
+      width: 100%;
+      min-height: 46px;
+      border-radius: 999px;
+      font-size: 14px;
+      font-weight: 600;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: #E6E8F0;
+    }
+    .movie-sheet-cta-secondary:hover {
+      background: rgba(255, 255, 255, 0.14);
+      color: #FFFFFF;
+    }
 
     @media (min-width: 520px) {
       .nf-rail { grid-template-columns: repeat(auto-fill, minmax(154px, 1fr)); gap: 16px 14px; }

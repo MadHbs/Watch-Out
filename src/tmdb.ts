@@ -13,6 +13,11 @@ export interface MediaMetadata {
   cardImageUrl?: string;
 }
 
+export interface MediaTrailer {
+  youtubeKey: string;
+  name: string;
+}
+
 export interface MetadataLookupInput {
   id: string;
   name: string;
@@ -55,6 +60,8 @@ const GENRE_MAP: Record<number, string> = {
 };
 
 const memCache = new Map<string, MediaMetadata | null>();
+const trailerMemCache = new Map<string, MediaTrailer | null>();
+const YOUTUBE_KEY_RE = /^[a-zA-Z0-9_-]{6,32}$/;
 
 const NOISE_PREFIX_RE =
   /^(?:(?:lk21|layarkaca21|indoxxi|idlix|filmapik|dunia21|pahe|nontonfilm|ganool|drakorid)\b[\s._-]*|(?:de|id|en|sub)\s*-\s*)+/gi;
@@ -312,7 +319,99 @@ export async function lookupTmdbBatch(
   return out;
 }
 
+interface TmdbVideoResult {
+  site?: string;
+  type?: string;
+  key?: string;
+  name?: string;
+  official?: boolean;
+  iso_639_1?: string;
+}
+
+function pickBestYoutubeTrailer(videos: TmdbVideoResult[]): MediaTrailer | null {
+  const yt = videos.filter(
+    (v) =>
+      v &&
+      v.site === "YouTube" &&
+      typeof v.key === "string" &&
+      YOUTUBE_KEY_RE.test(v.key) &&
+      (v.type === "Trailer" || v.type === "Teaser"),
+  );
+  if (!yt.length) return null;
+
+  const score = (v: TmdbVideoResult): number => {
+    let s = 0;
+    if (v.type === "Trailer") s += 100;
+    else if (v.type === "Teaser") s += 50;
+    if (v.official) s += 30;
+    if (v.iso_639_1 === "en") s += 12;
+    else if (v.iso_639_1 === "id") s += 10;
+    if (/official\s+trailer/i.test(v.name ?? "")) s += 8;
+    return s;
+  };
+
+  yt.sort((a, b) => score(b) - score(a));
+  const best = yt[0];
+  return {
+    youtubeKey: best.key!,
+    name: (best.name ?? "Official Trailer").trim() || "Official Trailer",
+  };
+}
+
+/** Resolves the best official YouTube trailer key from TMDB for a movie or TV series. */
+export async function lookupTmdbTrailer(
+  tmdbId: number,
+  kind: MediaKind,
+  tmdbToken: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<MediaTrailer | null> {
+  const token = tmdbToken.trim();
+  if (!token || !Number.isInteger(tmdbId) || tmdbId <= 0) return null;
+
+  const cacheKey = `trailer:${kind}:${tmdbId}`;
+  if (trailerMemCache.has(cacheKey)) return trailerMemCache.get(cacheKey) ?? null;
+
+  const edge = getEdgeCache();
+  if (edge) {
+    try {
+      const hit = await edge.match(`https://tmdb-cache.watchout.internal/${encodeURIComponent(cacheKey)}`);
+      if (hit) {
+        const parsed = (await hit.json()) as { value: MediaTrailer | null };
+        if (trailerMemCache.size >= MAX_MEMORY_CACHE) trailerMemCache.clear();
+        trailerMemCache.set(cacheKey, parsed.value);
+        return parsed.value;
+      }
+    } catch {
+      // Ignore edge cache read failures.
+    }
+  }
+
+  const videoPath = kind === "tv" ? `/tv/${tmdbId}/videos` : `/movie/${tmdbId}/videos`;
+  const data = await tmdbFetchJson<{ results?: TmdbVideoResult[] }>(videoPath, {}, token, fetchFn);
+  const trailer = pickBestYoutubeTrailer(Array.isArray(data?.results) ? data.results : []);
+
+  if (trailerMemCache.size >= MAX_MEMORY_CACHE) trailerMemCache.clear();
+  trailerMemCache.set(cacheKey, trailer);
+  if (edge) {
+    try {
+      await edge.put(
+        `https://tmdb-cache.watchout.internal/${encodeURIComponent(cacheKey)}`,
+        new Response(JSON.stringify({ value: trailer }), {
+          headers: {
+            "content-type": "application/json",
+            "cache-control": `public, max-age=${trailer ? EDGE_CACHE_TTL_SEC : 3600}`,
+          },
+        }),
+      );
+    } catch {
+      // Ignore edge cache write failures in non-Workers runtimes.
+    }
+  }
+  return trailer;
+}
+
 /** Clears the in-memory TMDB lookup cache (useful in unit tests). */
 export function clearTmdbMemoryCache(): void {
   memCache.clear();
+  trailerMemCache.clear();
 }

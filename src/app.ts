@@ -20,7 +20,7 @@ import {
 } from "./drive.ts";
 import { authorizeRoomAccess, type QueueItem, type Room } from "./rooms.ts";
 import { APP_LOGO_PNG, renderAppIconPng, SERVICE_WORKER_JS, WEB_MANIFEST } from "./pwa.ts";
-import { lookupTmdbBatch, type MetadataLookupInput } from "./tmdb.ts";
+import { lookupTmdbBatch, lookupTmdbTrailer, type MediaKind, type MetadataLookupInput } from "./tmdb.ts";
 import { renderErrorPage, renderHomePage, renderRoomPage } from "./ui.ts";
 
 export interface ActiveRoomSummary {
@@ -510,6 +510,26 @@ export function createAppHandler(deps: AppDeps): (req: Request) => Promise<Respo
       const metadata = await lookupTmdbBatch(items, tmdbToken, fetchFn);
       return Response.json(
         { metadata },
+        { headers: { "cache-control": "private, max-age=3600" } },
+      );
+    }
+
+    if (req.method === "GET" && pathname === "/api/metadata/trailer") {
+      const appUser = await deps.sessions.getAppUser(req);
+      if (!appUser) {
+        return Response.json({ error: "Silakan login terlebih dahulu." }, { status: 401 });
+      }
+      if (!tmdbToken) {
+        return Response.json({ trailer: null });
+      }
+      const rawId = Number(url.searchParams.get("tmdbId"));
+      if (!Number.isInteger(rawId) || rawId <= 0) {
+        return Response.json({ error: "ID TMDB tidak valid." }, { status: 400 });
+      }
+      const kind: MediaKind = url.searchParams.get("kind") === "tv" ? "tv" : "movie";
+      const trailer = await lookupTmdbTrailer(rawId, kind, tmdbToken, fetchFn);
+      return Response.json(
+        { trailer },
         { headers: { "cache-control": "private, max-age=3600" } },
       );
     }
