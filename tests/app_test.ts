@@ -2067,6 +2067,11 @@ Deno.test("Hybrid admin + personal Drive source switcher toggles catalog, OAuth 
   assertStringIncludes(homeBeforeHtml, 'id="source-personal-btn"');
   assertStringIncludes(homeBeforeHtml, "Source : Drive");
   assertStringIncludes(homeBeforeHtml, 'id="personal-drive-dot" class="nf-dot is-disconnected"');
+  assertEquals(homeBeforeHtml.includes("nf-gdrive-icon"), false);
+  assertEquals(
+    homeBeforeHtml.indexOf('id="personal-drive-dot"') < homeBeforeHtml.indexOf("Source : Drive"),
+    true,
+  );
 
   // Switching to personal without personal OAuth returns 401.
   const denySwitch = await handler(
