@@ -1993,3 +1993,170 @@ Deno.test("TMDB parser, Bearer/v3 lookup, English overview fallback, and /api/me
   assertEquals(data.metadata.s1.rating, 8.9);
   assertStringIncludes(data.metadata.s1.overview ?? "", "guru kimia");
 });
+
+Deno.test("Hybrid admin + personal Drive source switcher toggles catalog, OAuth callback, folderId isolation, and room ownership", async () => {
+  // Generate ephemeral RSA key for Service Account mode alongside OAuth config.
+  const pair = await crypto.subtle.generateKey(
+    { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+    true,
+    ["sign", "verify"],
+  );
+  const pkcs8 = new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey));
+  const b64 = btoa(String.fromCharCode(...pkcs8)).match(/.{1,64}/g)!.join("\n");
+  const privateKeyPem = `-----BEGIN PRIVATE KEY-----\n${b64}\n-----END PRIVATE KEY-----\n`;
+
+  const driveQueries: Array<{ auth: string | null; q: string }> = [];
+  const mockFetch: typeof fetch = (input, init) => {
+    const url = String(input);
+    const headers = new Headers(init?.headers);
+    if (url.includes("oauth2.googleapis.com/token")) {
+      const bodyStr = init?.body ? String(init.body) : "";
+      if (bodyStr.includes("jwt-bearer")) {
+        return Promise.resolve(Response.json({ access_token: "sa-admin-tok", expires_in: 3600 }));
+      }
+      return Promise.resolve(
+        Response.json({ access_token: "user-personal-tok", refresh_token: "user-ref-tok", expires_in: 3600 }),
+      );
+    }
+    if (url.includes("openidconnect.googleapis.com/v1/userinfo")) {
+      return Promise.resolve(Response.json({ sub: "user-personal-sub", name: "Jihan Drive" }));
+    }
+    if (url.includes("drive/v3/files/")) {
+      return Promise.resolve(Response.json({ id: "1AdminMovieId123", name: "AdminMovie.mp4", mimeType: "video/mp4" }));
+    }
+    if (url.includes("drive/v3/files")) {
+      const auth = headers.get("authorization");
+      const q = new URL(url).searchParams.get("q") ?? "";
+      driveQueries.push({ auth, q });
+      if (auth === "Bearer sa-admin-tok") {
+        return Promise.resolve(Response.json({ files: [{ id: "1AdminMovieId123", name: "AdminMovie.mp4", mimeType: "video/mp4" }] }));
+      }
+      if (auth === "Bearer user-personal-tok") {
+        return Promise.resolve(Response.json({ files: [{ id: "2PersonalMovieId", name: "PersonalMovie.mp4", mimeType: "video/mp4" }] }));
+      }
+    }
+    return Promise.resolve(Response.json({ files: [] }));
+  };
+
+  const sessions = new SessionStore({
+    clientId: "cid-personal",
+    clientSecret: "csec-personal",
+    sessionSecret: "hybrid-source-secret-1234567890",
+    appUsers: parseAppUsers("Jihan:pass-j"),
+    serviceAccount: {
+      clientEmail: "sa@watch-out.iam.gserviceaccount.com",
+      privateKey: privateKeyPem,
+      folderId: "1AdminOnlyFolderId",
+      label: "watchoutadmin@gmail.com",
+    },
+  });
+  const rooms = new RoomStore(undefined, mockFetch, "hybrid-room-secret-123456");
+  const handler = createHandler({
+    sessions,
+    rooms,
+    fetchFn: mockFetch,
+  });
+
+  const appCookie = (await sessions.createAppCookie("Jihan")).split(";")[0];
+
+  // 1. Before personal OAuth: Home renders Katalog Admin active + Source : Drive with red disconnected lamp.
+  const homeBeforeRes = await handler(new Request("http://localhost/", { headers: { cookie: appCookie } }));
+  assertEquals(homeBeforeRes.status, 200);
+  const homeBeforeHtml = await homeBeforeRes.text();
+  assertStringIncludes(homeBeforeHtml, 'id="source-admin-btn"');
+  assertStringIncludes(homeBeforeHtml, 'id="source-personal-btn"');
+  assertStringIncludes(homeBeforeHtml, "Source : Drive");
+  assertStringIncludes(homeBeforeHtml, 'id="personal-drive-dot" class="nf-dot is-disconnected"');
+
+  // Switching to personal without personal OAuth returns 401.
+  const denySwitch = await handler(
+    new Request("http://localhost/api/drive/source", {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: appCookie },
+      body: JSON.stringify({ source: "personal" }),
+    }),
+  );
+  assertEquals(denySwitch.status, 401);
+
+  // Create a room under admin source before switching to personal.
+  const createRoomRes = await handler(
+    new Request("http://localhost/api/rooms", {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: appCookie },
+      body: JSON.stringify({ driveInput: "1AdminMovieId123", source: "admin" }),
+    }),
+  );
+  assertEquals(createRoomRes.status, 201);
+  const createdRoom = await createRoomRes.json() as { roomId: string };
+
+  // 2. Start personal OAuth via /auth/google?next=personal -> callback sets wo_sid + wo_drive_source=personal.
+  const startRes = await handler(
+    new Request("http://localhost/auth/google?next=personal", { headers: { cookie: appCookie } }),
+  );
+  assertEquals(startRes.status, 302);
+  const authLoc = new URL(startRes.headers.get("location")!);
+  const oauthState = authLoc.searchParams.get("state")!;
+  const stateCookie = startRes.headers.get("set-cookie")!.split(";")[0];
+
+  const cbRes = await handler(
+    new Request(`http://localhost/auth/google/callback?code=authcode-1&state=${encodeURIComponent(oauthState)}`, {
+      headers: { cookie: `${appCookie}; ${stateCookie}` },
+    }),
+  );
+  assertEquals(cbRes.status, 302);
+  assertEquals(cbRes.headers.get("location"), "/");
+  const cbSetCookies = cbRes.headers.getSetCookie();
+  const sidCookie = cbSetCookies.find((c) => c.startsWith("wo_sid="))!.split(";")[0];
+  const srcCookie = cbSetCookies.find((c) => c.startsWith("wo_drive_source="))!.split(";")[0];
+  assertEquals(srcCookie, "wo_drive_source=personal");
+
+  const combinedCookie = `${appCookie}; ${sidCookie}; ${srcCookie}`;
+
+  // 3. Home now shows Source : Drive active with green connected lamp & personal user name.
+  const homeAfterRes = await handler(new Request("http://localhost/", { headers: { cookie: combinedCookie } }));
+  assertEquals(homeAfterRes.status, 200);
+  const homeAfterHtml = await homeAfterRes.text();
+  assertStringIncludes(homeAfterHtml, 'id="personal-drive-dot" class="nf-dot is-connected"');
+  assertStringIncludes(homeAfterHtml, "Jihan Drive");
+
+  // 4. Listing videos with source=personal uses personal OAuth token WITHOUT admin folderId.
+  driveQueries.length = 0;
+  const personalVideosRes = await handler(
+    new Request("http://localhost/api/drive/videos?source=personal", { headers: { cookie: combinedCookie } }),
+  );
+  assertEquals(personalVideosRes.status, 200);
+  const personalVideos = await personalVideosRes.json() as { files: Array<{ name: string }> };
+  assertEquals(personalVideos.files[0].name, "PersonalMovie.mp4");
+  assertEquals(driveQueries.at(-1)?.auth, "Bearer user-personal-tok");
+  assertEquals(driveQueries.at(-1)?.q.includes("1AdminOnlyFolderId"), false);
+
+  // Listing videos with source=admin uses Service Account token WITH admin folderId.
+  const adminVideosRes = await handler(
+    new Request("http://localhost/api/drive/videos?source=admin", { headers: { cookie: combinedCookie } }),
+  );
+  assertEquals(adminVideosRes.status, 200);
+  const adminVideos = await adminVideosRes.json() as { files: Array<{ name: string }> };
+  assertEquals(adminVideos.files[0].name, "AdminMovie.mp4");
+  assertEquals(driveQueries.at(-1)?.auth, "Bearer sa-admin-tok");
+  assertStringIncludes(driveQueries.at(-1)?.q ?? "", "1AdminOnlyFolderId");
+
+  // 5. Switch back to admin via POST /api/drive/source.
+  const backAdminRes = await handler(
+    new Request("http://localhost/api/drive/source", {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: combinedCookie },
+      body: JSON.stringify({ source: "admin" }),
+    }),
+  );
+  assertEquals(backAdminRes.status, 200);
+  assertStringIncludes(backAdminRes.headers.get("set-cookie") ?? "", "wo_drive_source=admin");
+
+  // 6. Room created under admin source can still be deleted while user's Home source cookie is personal.
+  const delRes = await handler(
+    new Request(`http://localhost/api/rooms/${createdRoom.roomId}`, {
+      method: "DELETE",
+      headers: { cookie: combinedCookie },
+    }),
+  );
+  assertEquals(delRes.status, 200);
+});

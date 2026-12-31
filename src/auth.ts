@@ -5,6 +5,8 @@ export interface AppUser {
 
 export const DEFAULT_ADMIN_DRIVE_EMAIL = "watchoutadmin@gmail.com";
 
+export type DriveSource = "admin" | "personal";
+
 export interface ServiceAccountConfig {
   clientEmail: string;
   privateKey: string;
@@ -38,6 +40,7 @@ export interface UserSession {
 
 const APP_COOKIE = "wo_app";
 const SESSION_COOKIE = "wo_sid";
+const DRIVE_SOURCE_COOKIE = "wo_drive_source";
 const OAUTH_STATE_COOKIE = "wo_oauth_state";
 const DRIVE_READONLY_SCOPE = "https://www.googleapis.com/auth/drive.readonly";
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -421,12 +424,37 @@ export class SessionStore {
     return await getServiceAccountAccessToken(this.config.serviceAccount, forceRefresh, fetchFn);
   }
 
-  /** Resolves the active Drive session: automatic admin Service Account session when configured, or user OAuth cookie. */
+  getDriveSourceCookie(req: Request): DriveSource | null {
+    const raw = parseCookies(req)[DRIVE_SOURCE_COOKIE];
+    if (raw === "admin" || raw === "personal") return raw;
+    return null;
+  }
+
+  createDriveSourceCookie(source: DriveSource, secure = false): string {
+    return buildCookie(DRIVE_SOURCE_COOKIE, source, { maxAge: 60 * 60 * 24 * 30, secure });
+  }
+
+  clearDriveSourceCookie(secure = false): string {
+    return buildCookie(DRIVE_SOURCE_COOKIE, "", { maxAge: 0, secure });
+  }
+
+  /** Resolves effective Drive source ("admin" vs "personal") from query override, cookie, and server capabilities. */
+  resolveDriveSource(req: Request, explicit?: string | null): DriveSource {
+    if (!this.hasServiceAccount()) return "personal";
+    const candidate = explicit === "admin" || explicit === "personal"
+      ? explicit
+      : this.getDriveSourceCookie(req);
+    return candidate === "personal" ? "personal" : "admin";
+  }
+
+  /** Resolves the active Drive session for the chosen source ("admin" Service Account vs "personal" OAuth cookie). */
   async resolveDriveSession(
     req: Request,
     appUser?: string | null,
+    explicitSource?: DriveSource | null,
   ): Promise<UserSession | null> {
-    if (this.hasServiceAccount()) {
+    const source = this.resolveDriveSource(req, explicitSource);
+    if (source === "admin" && this.hasServiceAccount()) {
       const user = appUser !== undefined ? appUser : await this.getAppUser(req);
       if (!user) return null;
       const slug = user.trim().toLowerCase();
@@ -438,6 +466,18 @@ export class SessionStore {
         expiresAt: 0,
         authMode: "service_account",
       };
+    }
+    return await this.getSession(req);
+  }
+
+  /** Resolves the session matching a specific room's creator auth mode so host permissions persist across source switches. */
+  async resolveSessionForRoom(
+    req: Request,
+    roomAuthMode?: "oauth" | "service_account",
+    appUser?: string | null,
+  ): Promise<UserSession | null> {
+    if (roomAuthMode === "service_account" && this.hasServiceAccount()) {
+      return await this.resolveDriveSession(req, appUser, "admin");
     }
     return await this.getSession(req);
   }
@@ -503,6 +543,7 @@ export class SessionStore {
         accessToken: session.accessToken,
         refreshToken: session.refreshToken,
         expiresAt: session.expiresAt,
+        authMode: session.authMode ?? "oauth",
       },
       this.config.sessionSecret,
     );
@@ -529,7 +570,7 @@ export class SessionStore {
   ): Promise<string | null> {
     if (
       this.hasServiceAccount() &&
-      (session.authMode === "service_account" || !session.refreshToken)
+      session.authMode === "service_account"
     ) {
       const token = await this.getServiceAccountToken(forceRefresh, fetchFn);
       if (!token) return null;
@@ -576,7 +617,8 @@ export class SessionStore {
     }
     const secure = isHttpsRequest(req);
     const state = randomToken(16);
-    const next = new URL(req.url).searchParams.get("next") === "picker" ? "picker" : "";
+    const rawNext = new URL(req.url).searchParams.get("next");
+    const next = rawNext === "picker" || rawNext === "personal" ? rawNext : "";
     const stateCookieVal = next ? `${state}|${next}` : state;
     const params = new URLSearchParams({
       client_id: this.config.clientId,
@@ -646,6 +688,7 @@ export class SessionStore {
         accessToken: tokens.access_token,
         refreshToken: tokens.refresh_token,
         expiresAt: Date.now() + (tokens.expires_in ?? 3600) * 1000,
+        authMode: "oauth",
       },
       secure,
     );
@@ -654,6 +697,9 @@ export class SessionStore {
       location: next === "picker" ? "/?openPicker=1" : "/",
     });
     headers.append("set-cookie", cookie);
+    if (next === "personal") {
+      headers.append("set-cookie", this.createDriveSourceCookie("personal", secure));
+    }
     headers.append("set-cookie", buildCookie(OAUTH_STATE_COOKIE, "", { maxAge: 0, secure }));
     return new Response(null, { status: 302, headers });
   }

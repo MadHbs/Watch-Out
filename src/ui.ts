@@ -729,11 +729,26 @@ export function renderHomePage(opts: {
   googleUser: { name: string } | null;
   sharedDriveMode?: boolean;
   driveLabel?: string;
+  activeSource?: "admin" | "personal";
+  personalGoogleUser?: { name: string } | null;
+  canUsePersonalOAuth?: boolean;
   tmdbEnabled?: boolean;
 }): string {
   const isShared = Boolean(opts.sharedDriveMode);
+  const personalUser = opts.personalGoogleUser ?? (!isShared ? opts.googleUser : null);
+  const activeSource: "admin" | "personal" = opts.activeSource ?? (isShared ? "admin" : "personal");
+  const hasPersonal = Boolean(personalUser);
   const driveLabel = opts.driveLabel || opts.googleUser?.name || "watchoutadmin@gmail.com";
-  const hasCatalog = Boolean(isShared || opts.googleUser);
+  const hasCatalog = Boolean(isShared || hasPersonal);
+  const canUsePersonalOAuth = Boolean(opts.canUsePersonalOAuth);
+  const gdriveLogoSvg = `<svg class="nf-gdrive-icon" width="16" height="15" viewBox="0 0 87.3 78" aria-hidden="true">
+    <path d="M6.6 66.85l3.85 6.65c.8 1.4 1.95 2.5 3.3 3.3l13.75-23.8H0c0 1.55.4 3.1 1.2 4.5l5.4 9.35z" fill="#0066DA"/>
+    <path d="M43.65 25L29.9 1.2c-1.35.8-2.5 1.9-3.3 3.3L1.2 48.5A9.06 9.06 0 000 53h27.5l16.15-28z" fill="#00AC47"/>
+    <path d="M73.55 76.8c1.35-.8 2.5-1.9 3.3-3.3l1.6-2.75 7.65-13.25c.8-1.4 1.2-2.95 1.2-4.5H59.8l5.85 11.5 7.9 12.3z" fill="#EA4335"/>
+    <path d="M43.65 25L57.4 1.2C56.05.4 54.5 0 52.9 0H34.4c-1.6 0-3.15.45-4.5 1.2L43.65 25z" fill="#00832D"/>
+    <path d="M59.8 53H27.5L13.75 76.8c1.35.8 2.9 1.2 4.5 1.2h50.8c1.6 0 3.15-.45 4.5-1.2L59.8 53z" fill="#2684FC"/>
+    <path d="M73.4 26.5L60.7 4.5c-.8-1.4-1.95-2.5-3.3-3.3L43.65 25 59.8 53h27.45c0-1.55-.4-3.1-1.2-4.5L73.4 26.5z" fill="#FFBA00"/>
+  </svg>`;
   const initials = opts.appUser ? opts.appUser.slice(0, 2).toUpperCase() : "";
   const isDash = Boolean(opts.configured && opts.appUser);
   const headerRight = opts.appUser
@@ -860,28 +875,40 @@ export function renderHomePage(opts: {
         <div class="nf-billboard-inner">
           <div class="nf-hero-copy">
             <div class="nf-status-row js-hero-el">
-              <span class="nf-drive-pill ${hasCatalog ? "is-ready" : "is-missing"}${isShared ? " is-shared" : ""}">
-                <span class="nf-dot" aria-hidden="true"></span>
-                ${isShared
-                  ? `<span>Katalog Admin</span><span class="nf-drive-account mono">${escHtml(driveLabel)}</span>`
-                  : `<span>${opts.googleUser ? `Google Drive: ${escHtml(opts.googleUser.name)}` : "Google Drive belum terhubung"}</span>`}
-              </span>
+              ${isShared
+                ? `<div class="nf-source-switcher" role="group" aria-label="Pilih sumber katalog film">
+                     <button id="source-admin-btn" type="button" class="nf-source-btn${activeSource === "admin" ? " is-active" : ""}" aria-pressed="${activeSource === "admin"}">
+                       <span class="nf-dot is-connected" aria-hidden="true"></span>
+                       <span>Katalog Admin</span>
+                       <span class="nf-drive-account mono">${escHtml(driveLabel)}</span>
+                     </button>
+                     <button id="source-personal-btn" type="button" class="nf-source-btn${activeSource === "personal" ? " is-active" : ""}" aria-pressed="${activeSource === "personal"}" title="${hasPersonal ? `Google Drive: ${escHtml(personalUser!.name)}` : "Hubungkan Google Drive pribadi"}">
+                       ${gdriveLogoSvg}
+                       <span>Source : Drive</span>
+                       ${hasPersonal ? `<span id="personal-drive-name" class="nf-drive-account">${escHtml(personalUser!.name)}</span>` : `<span id="personal-drive-name" class="nf-drive-account" style="display:none;"></span>`}
+                       <span id="personal-drive-dot" class="nf-dot ${hasPersonal ? "is-connected" : "is-disconnected"}" aria-label="${hasPersonal ? "Tersambung" : "Tidak tersambung"}"></span>
+                     </button>
+                   </div>`
+                : `<span class="nf-drive-pill ${hasCatalog ? "is-ready" : "is-missing"}">
+                     <span class="nf-dot" aria-hidden="true"></span>
+                     <span>${opts.googleUser ? `Google Drive: ${escHtml(opts.googleUser.name)}` : "Google Drive belum terhubung"}</span>
+                   </span>`}
               <span id="spotlight-rating" class="nf-rating-pill mono" style="display:none;"></span>
               <span id="spotlight-genre" class="nf-meta-pill" style="display:none;"></span>
               <span id="spotlight-meta" class="nf-meta-pill mono" style="display:none;"></span>
             </div>
 
             <h1 id="spotlight-title" class="nf-hero-title js-hero-el">
-              ${isShared
+              ${isShared && activeSource === "admin"
                 ? "Katalog Film Watch-Out"
-                : opts.googleUser
+                : hasCatalog
                 ? "Pilih Film untuk Nonton Bareng"
                 : "Hubungkan Google Drive Anda"}
             </h1>
             <p id="spotlight-desc" class="nf-hero-desc js-hero-el">
-              ${isShared
+              ${isShared && activeSource === "admin"
                 ? "Langsung pilih film dari koleksi Drive admin tanpa login Google, lalu buat room privat dalam satu ketukan."
-                : opts.googleUser
+                : hasCatalog
                 ? "Pilih judul dari koleksi Drive di bawah atau buka katalog lengkap, lalu buat room privat dalam satu ketukan."
                 : "Hubungkan akun Google Drive untuk menjelajahi koleksi film Anda langsung dari beranda."}
             </p>
@@ -1054,8 +1081,118 @@ export function renderHomePage(opts: {
       <script>
         const HAS_GOOGLE = ${hasCatalog};
         const SHARED_DRIVE = ${isShared};
+        const CAN_PERSONAL_OAUTH = ${canUsePersonalOAuth};
         const TMDB_ENABLED = ${Boolean(opts.tmdbEnabled)};
         const DRIVE_LABEL = ${safeJson(driveLabel)};
+        let activeSource = ${safeJson(activeSource)};
+        let personalConnected = ${hasPersonal};
+        const sourceAdminBtn = document.getElementById("source-admin-btn");
+        const sourcePersonalBtn = document.getElementById("source-personal-btn");
+        const personalDriveDot = document.getElementById("personal-drive-dot");
+        const personalDriveName = document.getElementById("personal-drive-name");
+
+        function isUsingAdminSource() {
+          return SHARED_DRIVE && activeSource === "admin";
+        }
+
+        function syncSourceButtonsUi() {
+          if (sourceAdminBtn) {
+            const onAdmin = activeSource === "admin";
+            sourceAdminBtn.classList.toggle("is-active", onAdmin);
+            sourceAdminBtn.setAttribute("aria-pressed", String(onAdmin));
+          }
+          if (sourcePersonalBtn) {
+            const onPersonal = activeSource === "personal";
+            sourcePersonalBtn.classList.toggle("is-active", onPersonal);
+            sourcePersonalBtn.setAttribute("aria-pressed", String(onPersonal));
+          }
+          if (personalDriveDot) {
+            personalDriveDot.classList.toggle("is-connected", personalConnected);
+            personalDriveDot.classList.toggle("is-disconnected", !personalConnected);
+            personalDriveDot.setAttribute("aria-label", personalConnected ? "Tersambung" : "Tidak tersambung");
+          }
+          if (personalDriveName && !personalConnected) {
+            personalDriveName.style.display = "none";
+          }
+          const modalTitleEl = document.getElementById("drive-modal-title");
+          if (modalTitleEl) {
+            modalTitleEl.textContent = isUsingAdminSource() ? "Katalog Film Watch-Out" : "Google Drive Pribadi";
+          }
+          if (searchInput) {
+            searchInput.placeholder = isUsingAdminSource()
+              ? "Cari judul film di katalog admin..."
+              : "Cari judul film di Google Drive Anda...";
+          }
+        }
+
+        async function switchDriveSource(nextSource) {
+          if (nextSource === "personal" && !personalConnected) {
+            if (!CAN_PERSONAL_OAUTH) {
+              heroErrEl.textContent = "Google OAuth belum dikonfigurasi di server.";
+              heroErrEl.style.display = "block";
+              return;
+            }
+            if (window.__woShowLoader) window.__woShowLoader("Menghubungkan Google Drive pribadi...");
+            location.href = "/auth/google?next=personal";
+            return;
+          }
+          if (nextSource === activeSource) return;
+          activeSource = nextSource;
+          syncSourceButtonsUi();
+          heroErrEl.style.display = "none";
+
+          const activeBtn = nextSource === "admin" ? sourceAdminBtn : sourcePersonalBtn;
+          if (activeBtn && window.gsap && !reducedMotion) {
+            window.gsap.fromTo(
+              activeBtn,
+              { scale: 0.96 },
+              { scale: 1, duration: 0.28, ease: "back.out(1.8)", overwrite: "auto", clearProps: "transform" },
+            );
+          }
+
+          try {
+            const res = await fetch("/api/drive/source", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ source: nextSource }),
+            });
+            if (res.status === 401 && nextSource === "personal") {
+              personalConnected = false;
+              activeSource = "admin";
+              syncSourceButtonsUi();
+              if (CAN_PERSONAL_OAUTH) {
+                if (window.__woShowLoader) window.__woShowLoader("Menghubungkan ulang Google Drive pribadi...");
+                location.href = "/auth/google?next=personal";
+              }
+              return;
+            }
+          } catch {}
+
+          selectedVideo = null;
+          cachedInitialFiles = null;
+          cachedInitialNextToken = null;
+          catalogTotalCount = null;
+          cachedSeriesList = [];
+          seriesDetailCache.clear();
+          if (catalogQuickInput) catalogQuickInput.value = "";
+          if (catalogQuickClear) catalogQuickClear.style.display = "none";
+          if (seriesQuickInput) seriesQuickInput.value = "";
+          if (seriesQuickClear) seriesQuickClear.style.display = "none";
+          if (seriesSection) seriesSection.style.display = "none";
+          if (spotTitle) spotTitle.textContent = isUsingAdminSource() ? "Katalog Film Watch-Out" : "Google Drive Pribadi";
+          if (spotDesc) {
+            spotDesc.textContent = isUsingAdminSource()
+              ? "Langsung pilih film dari koleksi Drive admin tanpa login Google, lalu buat room privat dalam satu ketukan."
+              : "Pilih judul dari koleksi Google Drive pribadi Anda di bawah, lalu buat room privat dalam satu ketukan.";
+          }
+          if (spotMeta) spotMeta.style.display = "none";
+          if (spotRating) spotRating.style.display = "none";
+          if (spotGenre) spotGenre.style.display = "none";
+          if (heroCreateBtn) heroCreateBtn.style.display = "none";
+          loadHomeCatalog({ force: true });
+          loadHomeSeries();
+        }
+
         const reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
         const headerEl = document.querySelector(".app-header");
         const form = document.getElementById("create-form");
@@ -1383,11 +1520,9 @@ export function renderHomePage(opts: {
           );
         }
 
-        if (SHARED_DRIVE) {
-          const modalTitleEl = document.getElementById("drive-modal-title");
-          if (modalTitleEl) modalTitleEl.textContent = "Katalog Film Watch-Out";
-          if (searchInput) searchInput.placeholder = "Cari judul film di katalog...";
-        }
+        if (sourceAdminBtn) sourceAdminBtn.addEventListener("click", () => switchDriveSource("admin"));
+        if (sourcePersonalBtn) sourcePersonalBtn.addEventListener("click", () => switchDriveSource("personal"));
+        syncSourceButtonsUi();
 
         let selectedVideo = null;
         let cachedInitialFiles = null;
@@ -1665,7 +1800,7 @@ export function renderHomePage(opts: {
             setCatalogMessage(
               q
                 ? 'Tidak ada judul cocok untuk "' + queryText.trim() + '". Tekan Enter untuk mencari di seluruh Drive.'
-                : SHARED_DRIVE
+                : isUsingAdminSource()
                 ? "Belum ada video di katalog Drive admin (" + DRIVE_LABEL + "). Pastikan folder film sudah dibagikan ke Service Account."
                 : "Belum ada file video di Google Drive Anda. Unggah video ke Drive atau tempel link manual.",
               !q,
@@ -1703,15 +1838,17 @@ export function renderHomePage(opts: {
             nextPageToken = null;
             showLoadingSkeletons();
           }
-          driveStatus.textContent = SHARED_DRIVE ? "Memuat katalog film..." : "Memuat video dari Google Drive...";
+          driveStatus.textContent = isUsingAdminSource() ? "Memuat katalog film..." : "Memuat video dari Google Drive...";
           moreBtn.style.display = "none";
           try {
-            const params = new URLSearchParams();
+            const params = new URLSearchParams({ source: activeSource });
             if (activeQuery) params.set("q", activeQuery);
             if (append && nextPageToken) params.set("pageToken", nextPageToken);
             const res = await fetch("/api/drive/videos?" + params.toString());
-            if (res.status === 401 && !SHARED_DRIVE) {
-              location.href = "/auth/google?next=picker";
+            if (res.status === 401 && !isUsingAdminSource()) {
+              personalConnected = false;
+              syncSourceButtonsUi();
+              location.href = "/auth/google?next=" + (SHARED_DRIVE ? "personal" : "picker");
               return;
             }
             const data = await res.json();
@@ -1732,7 +1869,7 @@ export function renderHomePage(opts: {
               : driveGrid.children.length;
             driveStatus.textContent = driveGrid.children.length
               ? modalTotal + " film tersedia"
-              : SHARED_DRIVE
+              : isUsingAdminSource()
               ? "Tidak ada video yang cocok di katalog " + DRIVE_LABEL + "."
               : "Tidak ada video yang cocok di Google Drive Anda.";
             animateCards(added);
@@ -1870,13 +2007,15 @@ export function renderHomePage(opts: {
             }
           }
           try {
-            const params = new URLSearchParams({ scope: "movies" });
+            const params = new URLSearchParams({ scope: "movies", source: activeSource });
             if (append && cachedInitialNextToken) params.set("pageToken", cachedInitialNextToken);
             const res = await fetch("/api/drive/videos?" + params.toString());
-            if (res.status === 401 && !SHARED_DRIVE) {
+            if (res.status === 401 && !isUsingAdminSource()) {
+              personalConnected = false;
+              syncSourceButtonsUi();
               if (!append) {
                 catalogRail.textContent = "";
-                setCatalogMessage("Sesi Google Drive kedaluwarsa. Klik Pilih Film Drive untuk menghubungkan ulang.", false);
+                setCatalogMessage("Sesi Google Drive pribadi kedaluwarsa. Klik Source : Drive untuk menghubungkan ulang.", false);
               }
               return;
             }
@@ -1909,7 +2048,7 @@ export function renderHomePage(opts: {
             if (catalogCountEl) catalogCountEl.textContent = catalogTotalCount ? catalogTotalCount + " film" : "";
             if (!incoming.length) {
               setCatalogMessage(
-                SHARED_DRIVE
+                isUsingAdminSource()
                   ? "Belum ada video di katalog Drive admin (" + DRIVE_LABEL + "). Pastikan folder film sudah dibagikan ke Service Account."
                   : "Belum ada file video di Google Drive Anda. Unggah video ke Drive atau tempel link manual.",
                 true,
@@ -2144,14 +2283,15 @@ export function renderHomePage(opts: {
         }
 
         async function fetchSeriesSeason(seriesId, seasonId) {
-          const cacheKey = seriesId + "::" + (seasonId || "__first__");
+          const cacheKey = activeSource + "::" + seriesId + "::" + (seasonId || "__first__");
           if (seriesDetailCache.has(cacheKey)) return seriesDetailCache.get(cacheKey);
-          const q = seasonId ? "?seasonId=" + encodeURIComponent(seasonId) : "";
-          const res = await fetch("/api/drive/series/" + encodeURIComponent(seriesId) + q);
+          const params = new URLSearchParams({ source: activeSource });
+          if (seasonId) params.set("seasonId", seasonId);
+          const res = await fetch("/api/drive/series/" + encodeURIComponent(seriesId) + "?" + params.toString());
           const data = await res.json();
           if (!res.ok) throw new Error(data.error || "Gagal memuat episode series.");
           seriesDetailCache.set(cacheKey, data);
-          if (data.activeSeasonId) seriesDetailCache.set(seriesId + "::" + data.activeSeasonId, data);
+          if (data.activeSeasonId) seriesDetailCache.set(activeSource + "::" + seriesId + "::" + data.activeSeasonId, data);
           return data;
         }
 
@@ -2376,7 +2516,7 @@ export function renderHomePage(opts: {
         async function loadHomeSeries() {
           if (!HAS_GOOGLE) return;
           try {
-            const res = await fetch("/api/drive/series");
+            const res = await fetch("/api/drive/series?source=" + encodeURIComponent(activeSource));
             if (!res.ok) return;
             const data = await res.json();
             populateSeriesDropdowns(data.series || []);
@@ -2552,7 +2692,7 @@ export function renderHomePage(opts: {
             const res = await fetch("/api/rooms", {
               method: "POST",
               headers: { "content-type": "application/json" },
-              body: JSON.stringify({ driveInput: driveValue }),
+              body: JSON.stringify({ driveInput: driveValue, source: activeSource }),
             });
             const data = await res.json();
             if (!res.ok) throw new Error(data.error || "Gagal membuat room.");
@@ -2734,6 +2874,59 @@ export function renderHomePage(opts: {
       color: #E6E7EE;
       letter-spacing: 0.02em;
       flex-wrap: wrap;
+    }
+    .nf-source-switcher {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      max-width: 100%;
+    }
+    .nf-source-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      min-height: 36px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(16, 16, 22, 0.72);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      color: #D2D5E0;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      max-width: 100%;
+      transition: background-color 200ms var(--ease), border-color 200ms var(--ease), color 200ms var(--ease), box-shadow 200ms var(--ease), transform 180ms var(--spring);
+    }
+    .nf-source-btn:hover {
+      background: rgba(28, 28, 38, 0.88);
+      border-color: rgba(255, 255, 255, 0.3);
+      color: #FFFFFF;
+    }
+    .nf-source-btn:active { transform: scale(0.97); }
+    .nf-source-btn.is-active {
+      background: linear-gradient(145deg, rgba(229, 9, 20, 0.24) 0%, rgba(28, 20, 25, 0.92) 100%);
+      border-color: rgba(229, 9, 20, 0.72);
+      color: #FFFFFF;
+      box-shadow: 0 6px 20px rgba(229, 9, 20, 0.22);
+    }
+    .nf-gdrive-icon {
+      display: block;
+      flex-shrink: 0;
+    }
+    .nf-dot.is-connected {
+      background: #4ADE80;
+      box-shadow: 0 0 10px rgba(74, 222, 128, 0.82);
+    }
+    .nf-dot.is-disconnected {
+      background: #EF4444;
+      box-shadow: 0 0 10px rgba(239, 68, 68, 0.85);
+    }
+    @media (max-width: 480px) {
+      .nf-source-btn .nf-drive-account { display: none; }
     }
     .nf-drive-pill.is-shared {
       padding: 4px 10px 4px 9px;

@@ -1,5 +1,6 @@
 import {
   decryptJson,
+  type DriveSource,
   encryptJson,
   isHttpsRequest,
   type AuthConfig,
@@ -259,17 +260,26 @@ export function createAppHandler(deps: AppDeps): (req: Request) => Promise<Respo
 
     if (req.method === "GET" && pathname === "/") {
       const appUser = await deps.sessions.getAppUser(req);
-      const sharedDriveMode = deps.sessions.hasServiceAccount();
-      const googleSession = appUser && !sharedDriveMode ? await deps.sessions.getSession(req) : null;
+      const hasAdminDrive = deps.sessions.hasServiceAccount();
+      const hasOAuth = deps.sessions.hasOAuth();
+      const personalSession = appUser ? await deps.sessions.getSession(req) : null;
+      const requestedSource = url.searchParams.get("source");
+      let activeSource: DriveSource = deps.sessions.resolveDriveSource(req, requestedSource);
+      if (activeSource === "personal" && hasAdminDrive && !personalSession) {
+        activeSource = "admin";
+      }
       return new Response(
         renderHomePage({
           configured: deps.sessions.isConfigured() && deps.sessions.isAppAuthConfigured(),
           appUser,
-          googleUser: sharedDriveMode
+          googleUser: activeSource === "admin" && hasAdminDrive
             ? { name: deps.sessions.getDriveLabel() }
-            : (googleSession ? { name: googleSession.name } : null),
-          sharedDriveMode,
-          driveLabel: sharedDriveMode ? deps.sessions.getDriveLabel() : undefined,
+            : (personalSession ? { name: personalSession.name } : null),
+          sharedDriveMode: hasAdminDrive,
+          driveLabel: hasAdminDrive ? deps.sessions.getDriveLabel() : undefined,
+          activeSource,
+          personalGoogleUser: personalSession ? { name: personalSession.name } : null,
+          canUsePersonalOAuth: hasOAuth,
           tmdbEnabled: Boolean(tmdbToken),
         }),
         { headers: { "content-type": "text/html; charset=utf-8" } },
@@ -298,7 +308,7 @@ export function createAppHandler(deps: AppDeps): (req: Request) => Promise<Respo
 
     if (req.method === "GET" && pathname === "/auth/google") {
       const appUser = await deps.sessions.getAppUser(req);
-      if (!appUser || deps.sessions.hasServiceAccount()) {
+      if (!appUser || !deps.sessions.hasOAuth()) {
         return new Response(null, { status: 302, headers: { location: "/" } });
       }
       return deps.sessions.startOAuth(req);
@@ -306,7 +316,7 @@ export function createAppHandler(deps: AppDeps): (req: Request) => Promise<Respo
 
     if (req.method === "GET" && pathname === "/auth/google/callback") {
       const appUser = await deps.sessions.getAppUser(req);
-      if (!appUser || deps.sessions.hasServiceAccount()) {
+      if (!appUser || !deps.sessions.hasOAuth()) {
         return new Response(null, { status: 302, headers: { location: "/" } });
       }
       return await deps.sessions.handleCallback(req, fetchFn);
@@ -314,10 +324,46 @@ export function createAppHandler(deps: AppDeps): (req: Request) => Promise<Respo
 
     if (req.method === "POST" && pathname === "/auth/logout") {
       const clearGoogle = await deps.sessions.deleteSession(req);
+      const secure = isHttpsRequest(req);
       const headers = new Headers({ location: "/" });
       headers.append("set-cookie", clearGoogle);
-      headers.append("set-cookie", deps.sessions.clearAppCookie(isHttpsRequest(req)));
+      headers.append("set-cookie", deps.sessions.clearAppCookie(secure));
+      headers.append("set-cookie", deps.sessions.clearDriveSourceCookie(secure));
       return new Response(null, { status: 302, headers });
+    }
+
+    if (req.method === "POST" && pathname === "/api/drive/source") {
+      const appUser = await deps.sessions.getAppUser(req);
+      if (!appUser) {
+        return Response.json({ error: "Silakan login terlebih dahulu." }, { status: 401 });
+      }
+      let body: { source?: string };
+      try {
+        body = await req.json();
+      } catch {
+        return Response.json({ error: "Payload tidak valid." }, { status: 400 });
+      }
+      const nextSource = body.source === "admin" || body.source === "personal" ? body.source : null;
+      if (!nextSource) {
+        return Response.json({ error: "Source tidak valid." }, { status: 400 });
+      }
+      if (nextSource === "admin" && !deps.sessions.hasServiceAccount()) {
+        return Response.json({ error: "Katalog Admin belum dikonfigurasi." }, { status: 400 });
+      }
+      if (nextSource === "personal") {
+        const personalSession = await deps.sessions.getSession(req);
+        if (!personalSession) {
+          return Response.json({ error: "Google Drive pribadi belum terhubung." }, { status: 401 });
+        }
+      }
+      return Response.json(
+        { ok: true, source: nextSource },
+        {
+          headers: {
+            "set-cookie": deps.sessions.createDriveSourceCookie(nextSource, isHttpsRequest(req)),
+          },
+        },
+      );
     }
 
     if (req.method === "GET" && pathname === "/api/drive/videos") {
@@ -325,21 +371,23 @@ export function createAppHandler(deps: AppDeps): (req: Request) => Promise<Respo
       if (!appUser) {
         return Response.json({ error: "Silakan login terlebih dahulu." }, { status: 401 });
       }
-      const session = await deps.sessions.resolveDriveSession(req, appUser);
+      const source = deps.sessions.resolveDriveSource(req, url.searchParams.get("source"));
+      const session = await deps.sessions.resolveDriveSession(req, appUser, source);
       if (!session) {
         return Response.json({ error: "Silakan hubungkan Google Drive terlebih dahulu." }, { status: 401 });
       }
       const q = url.searchParams.get("q") ?? undefined;
       const pageToken = url.searchParams.get("pageToken") ?? undefined;
       const moviesOnly = url.searchParams.get("scope") === "movies";
-      const folderId = deps.sessions.getDriveFolderId();
+      const folderId = source === "admin" ? deps.sessions.getDriveFolderId() : undefined;
 
       let token = await deps.sessions.getValidAccessToken(session, false, fetchFn);
       if (!token) {
-        const msg = deps.sessions.hasServiceAccount()
+        const isAdminSource = source === "admin" && deps.sessions.hasServiceAccount();
+        const msg = isAdminSource
           ? "Gagal terhubung ke Google Drive admin. Periksa konfigurasi Service Account."
           : "Sesi Google kedaluwarsa. Silakan login ulang.";
-        return Response.json({ error: msg }, { status: deps.sessions.hasServiceAccount() ? 502 : 401 });
+        return Response.json({ error: msg }, { status: isAdminSource ? 502 : 401 });
       }
       const includeTotal = !pageToken;
       try {
@@ -370,17 +418,19 @@ export function createAppHandler(deps: AppDeps): (req: Request) => Promise<Respo
       if (!appUser) {
         return Response.json({ error: "Silakan login terlebih dahulu." }, { status: 401 });
       }
-      const session = await deps.sessions.resolveDriveSession(req, appUser);
+      const source = deps.sessions.resolveDriveSource(req, url.searchParams.get("source"));
+      const session = await deps.sessions.resolveDriveSession(req, appUser, source);
       if (!session) {
         return Response.json({ error: "Silakan hubungkan Google Drive terlebih dahulu." }, { status: 401 });
       }
-      const folderId = deps.sessions.getDriveFolderId();
+      const folderId = source === "admin" ? deps.sessions.getDriveFolderId() : undefined;
       let token = await deps.sessions.getValidAccessToken(session, false, fetchFn);
       if (!token) {
-        const msg = deps.sessions.hasServiceAccount()
+        const isAdminSource = source === "admin" && deps.sessions.hasServiceAccount();
+        const msg = isAdminSource
           ? "Gagal terhubung ke Google Drive admin. Periksa konfigurasi Service Account."
           : "Sesi Google kedaluwarsa. Silakan login ulang.";
-        return Response.json({ error: msg }, { status: deps.sessions.hasServiceAccount() ? 502 : 401 });
+        return Response.json({ error: msg }, { status: isAdminSource ? 502 : 401 });
       }
       try {
         return Response.json({ series: await listDriveSeries(token, { folderId }, fetchFn) });
@@ -407,7 +457,8 @@ export function createAppHandler(deps: AppDeps): (req: Request) => Promise<Respo
       if (!appUser) {
         return Response.json({ error: "Silakan login terlebih dahulu." }, { status: 401 });
       }
-      const session = await deps.sessions.resolveDriveSession(req, appUser);
+      const source = deps.sessions.resolveDriveSource(req, url.searchParams.get("source"));
+      const session = await deps.sessions.resolveDriveSession(req, appUser, source);
       if (!session) {
         return Response.json({ error: "Silakan hubungkan Google Drive terlebih dahulu." }, { status: 401 });
       }
@@ -416,10 +467,11 @@ export function createAppHandler(deps: AppDeps): (req: Request) => Promise<Respo
       const seasonId = rawSeasonId ? (parseDriveFileId(rawSeasonId) ?? undefined) : undefined;
       let token = await deps.sessions.getValidAccessToken(session, false, fetchFn);
       if (!token) {
-        const msg = deps.sessions.hasServiceAccount()
+        const isAdminSource = source === "admin" && deps.sessions.hasServiceAccount();
+        const msg = isAdminSource
           ? "Gagal terhubung ke Google Drive admin. Periksa konfigurasi Service Account."
           : "Sesi Google kedaluwarsa. Silakan login ulang.";
-        return Response.json({ error: msg }, { status: deps.sessions.hasServiceAccount() ? 502 : 401 });
+        return Response.json({ error: msg }, { status: isAdminSource ? 502 : 401 });
       }
       try {
         return Response.json(await getDriveSeriesDetail(token, seriesId, { seasonId }, fetchFn));
@@ -475,15 +527,16 @@ export function createAppHandler(deps: AppDeps): (req: Request) => Promise<Respo
       if (!appUser) {
         return Response.json({ error: "Silakan login terlebih dahulu." }, { status: 401 });
       }
-      const session = await deps.sessions.resolveDriveSession(req, appUser);
-      if (!session) {
-        return Response.json({ error: "Hubungkan Google Drive terlebih dahulu lewat tombol Pilih Film." }, { status: 401 });
-      }
-      let body: { driveInput?: string };
+      let body: { driveInput?: string; source?: string };
       try {
         body = await req.json();
       } catch {
         return Response.json({ error: "Payload JSON tidak valid." }, { status: 400 });
+      }
+      const source = deps.sessions.resolveDriveSource(req, body.source);
+      const session = await deps.sessions.resolveDriveSession(req, appUser, source);
+      if (!session) {
+        return Response.json({ error: "Hubungkan Google Drive terlebih dahulu lewat tombol Pilih Film." }, { status: 401 });
       }
       const fileId = parseDriveFileId(body.driveInput ?? "");
       if (!fileId) {
@@ -492,10 +545,11 @@ export function createAppHandler(deps: AppDeps): (req: Request) => Promise<Respo
 
       let token = await deps.sessions.getValidAccessToken(session, false, fetchFn);
       if (!token) {
-        const msg = deps.sessions.hasServiceAccount()
+        const isAdminSource = source === "admin" && deps.sessions.hasServiceAccount();
+        const msg = isAdminSource
           ? "Gagal terhubung ke Google Drive admin. Periksa konfigurasi Service Account."
           : "Sesi Google kedaluwarsa. Silakan login ulang.";
-        return Response.json({ error: msg }, { status: deps.sessions.hasServiceAccount() ? 502 : 401 });
+        return Response.json({ error: msg }, { status: isAdminSource ? 502 : 401 });
       }
 
       try {
@@ -528,7 +582,7 @@ export function createAppHandler(deps: AppDeps): (req: Request) => Promise<Respo
         return renderErrorPage("Room Tidak Ditemukan", "Room ini sudah ditutup atau link tidak valid.", 404);
       }
       const appUser = await deps.sessions.getAppUser(req);
-      const session = await deps.sessions.resolveDriveSession(req, appUser);
+      const session = await deps.sessions.resolveSessionForRoom(req, room.creatorSession.authMode, appUser);
       const access = authorizeRoomAccess(room, key, session);
       if (!access.allowed) {
         return renderErrorPage(
@@ -546,6 +600,7 @@ export function createAppHandler(deps: AppDeps): (req: Request) => Promise<Respo
 
       const defaultName = appUser ?? (access.isCreator ? room.creatorName : session?.name ?? null);
       const streamUrl = await mintWorkerVideoUrl(room, room.file);
+      const activeDriveSession = appUser ? await deps.sessions.resolveDriveSession(req, appUser) : null;
       return new Response(
         renderRoomPage({
           roomId: room.id,
@@ -554,8 +609,8 @@ export function createAppHandler(deps: AppDeps): (req: Request) => Promise<Respo
           inviteKey,
           inviteUrl,
           isCreator: access.isCreator,
-          hasGoogle: Boolean(appUser && session),
-          sharedDriveMode: deps.sessions.hasServiceAccount(),
+          hasGoogle: Boolean(appUser && activeDriveSession),
+          sharedDriveMode: deps.sessions.hasServiceAccount() && deps.sessions.resolveDriveSource(req) === "admin",
           driveLabel: deps.sessions.hasServiceAccount() ? deps.sessions.getDriveLabel() : undefined,
           defaultName,
           streamUrl,
@@ -574,7 +629,7 @@ export function createAppHandler(deps: AppDeps): (req: Request) => Promise<Respo
       });
       if (!room) return new Response("Room tidak ditemukan", { status: 404 });
 
-      const session = await deps.sessions.resolveDriveSession(req);
+      const session = await deps.sessions.resolveSessionForRoom(req, room.creatorSession.authMode);
       if (req.method === "DELETE" && !sub) {
         if (!session || session.userId !== room.creatorId) {
           return new Response("Hanya pembuat room yang dapat menutup room.", { status: 403 });
@@ -695,7 +750,7 @@ export function createAppHandler(deps: AppDeps): (req: Request) => Promise<Respo
       if (!room) return new Response("Room tidak ditemukan", { status: 404 });
 
       const appUser = await deps.sessions.getAppUser(req);
-      const session = await deps.sessions.resolveDriveSession(req, appUser);
+      const session = await deps.sessions.resolveSessionForRoom(req, room.creatorSession.authMode, appUser);
       const access = authorizeRoomAccess(room, key, session);
       if (!access.allowed) return new Response("Akses ditolak", { status: 403 });
 

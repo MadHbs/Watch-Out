@@ -516,7 +516,7 @@ export class WatchRoomCore {
       if (!room) return new Response("Room tidak ditemukan", { status: 404 });
       const authConfig = buildAuthConfig(this.deps.env);
       const sessions = new SessionStore(authConfig);
-      const session = await sessions.resolveDriveSession(req);
+      const session = await sessions.resolveSessionForRoom(req, room.creatorSession.authMode);
       const key = url.searchParams.get("key");
       const access = authorizeRoomAccess(room, key, session);
       if (!access.allowed) return new Response("Akses ditolak: room privat.", { status: 403 });
