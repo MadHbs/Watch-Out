@@ -256,7 +256,15 @@ async function resolveRootMovieFolderIds(
 /** Lists video files and video shortcuts from Google Drive (optionally scoped to root non-nested movies). */
 export async function listDriveVideos(
   accessToken: string,
-  opts: { q?: string; pageToken?: string; folderId?: string; includeTotal?: boolean; moviesOnly?: boolean } = {},
+  opts: {
+    q?: string;
+    pageToken?: string;
+    folderId?: string;
+    includeTotal?: boolean;
+    moviesOnly?: boolean;
+    sort?: "modified" | "created";
+    pageSize?: number;
+  } = {},
   fetchFn: typeof fetch = fetch,
 ): Promise<{ files: DriveVideoItem[]; nextPageToken?: string; totalCount?: number }> {
   const parts = [
@@ -283,10 +291,11 @@ export async function listDriveVideos(
   }
   const query = parts.join(" and ");
 
+  const cappedSize = Math.max(1, Math.min(opts.pageSize ?? 24, 24));
   const params = new URLSearchParams({
     q: query,
-    pageSize: "24",
-    orderBy: "modifiedTime desc",
+    pageSize: String(cappedSize),
+    orderBy: opts.sort === "created" ? "createdTime desc" : "modifiedTime desc",
     supportsAllDrives: "true",
     includeItemsFromAllDrives: "true",
     fields:

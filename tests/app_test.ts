@@ -2227,3 +2227,45 @@ Deno.test("TMDB trailer lookup picks best official YouTube trailer and /api/meta
   const data = await okRes.json() as { trailer: { youtubeKey: string; name: string } | null };
   assertEquals(data.trailer?.youtubeKey, "zSWdZVtXT7E");
 });
+
+Deno.test("GET /api/drive/videos?sort=created&limit=10 orders by createdTime desc with capped pageSize and renders Film Terbaru section", async () => {
+  const seenUrls: URL[] = [];
+  const mockFetch: typeof fetch = (input) => {
+    const url = new URL(String(input));
+    seenUrls.push(url);
+    return Promise.resolve(
+      Response.json({
+        files: [{ id: "1NewestMovieId12", name: "Dune Part Two (2024).mp4", mimeType: "video/mp4" }],
+        nextPageToken: "next-tok-should-not-count",
+      }),
+    );
+  };
+
+  const { sessions, handler } = makeTestApp(mockFetch);
+  const appCookie = (await sessions.createAppCookie("Jihan")).split(";")[0];
+  const { cookie: gCookie } = await sessions.createSession({
+    userId: "u-latest",
+    name: "Jihan",
+    accessToken: "tok",
+    expiresAt: Date.now() + 3600_000,
+  });
+  const cookieHeader = `${appCookie}; ${gCookie.split(";")[0]}`;
+
+  const homeHtml = await (await handler(new Request("http://localhost/", { headers: { cookie: cookieHeader } }))).text();
+  assertStringIncludes(homeHtml, 'id="latest-section"');
+  assertStringIncludes(homeHtml, "Film Terbaru");
+
+  const res = await handler(
+    new Request("http://localhost/api/drive/videos?sort=created&limit=10", {
+      headers: { cookie: cookieHeader },
+    }),
+  );
+  assertEquals(res.status, 200);
+  const body = await res.json() as { files: Array<{ id: string }>; totalCount?: number };
+  assertEquals(body.files[0].id, "1NewestMovieId12");
+  // Capped limit query skips extra countDriveVideos pagination requests.
+  assertEquals(body.totalCount, undefined);
+  assertEquals(seenUrls.length, 1);
+  assertEquals(seenUrls[0].searchParams.get("orderBy"), "createdTime desc");
+  assertEquals(seenUrls[0].searchParams.get("pageSize"), "10");
+});

@@ -379,6 +379,9 @@ export function createAppHandler(deps: AppDeps): (req: Request) => Promise<Respo
       const q = url.searchParams.get("q") ?? undefined;
       const pageToken = url.searchParams.get("pageToken") ?? undefined;
       const moviesOnly = url.searchParams.get("scope") === "movies";
+      const sort = url.searchParams.get("sort") === "created" ? "created" : "modified";
+      const rawLimit = Number(url.searchParams.get("limit"));
+      const pageSize = Number.isInteger(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 24) : undefined;
       const folderId = source === "admin" ? deps.sessions.getDriveFolderId() : undefined;
 
       let token = await deps.sessions.getValidAccessToken(session, false, fetchFn);
@@ -389,10 +392,10 @@ export function createAppHandler(deps: AppDeps): (req: Request) => Promise<Respo
           : "Sesi Google kedaluwarsa. Silakan login ulang.";
         return Response.json({ error: msg }, { status: isAdminSource ? 502 : 401 });
       }
-      const includeTotal = !pageToken;
+      const includeTotal = !pageToken && pageSize === undefined;
       try {
         return Response.json(
-          await listDriveVideos(token, { q, pageToken, folderId, includeTotal, moviesOnly }, fetchFn),
+          await listDriveVideos(token, { q, pageToken, folderId, includeTotal, moviesOnly, sort, pageSize }, fetchFn),
         );
       } catch (err) {
         if (err instanceof DriveApiError && err.status === 401) {
@@ -400,7 +403,7 @@ export function createAppHandler(deps: AppDeps): (req: Request) => Promise<Respo
           if (token) {
             try {
               return Response.json(
-                await listDriveVideos(token, { q, pageToken, folderId, includeTotal, moviesOnly }, fetchFn),
+                await listDriveVideos(token, { q, pageToken, folderId, includeTotal, moviesOnly, sort, pageSize }, fetchFn),
               );
             } catch (retryErr) {
               const msg = retryErr instanceof Error ? retryErr.message : "Gagal memuat Drive.";

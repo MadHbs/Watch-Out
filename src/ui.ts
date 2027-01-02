@@ -973,7 +973,31 @@ export function renderHomePage(opts: {
         </section>
 
         ${hasCatalog
-          ? `<section id="series-section" class="nf-section js-section" style="display:none;">
+          ? `<section id="latest-section" class="nf-section js-section" style="display:none;">
+              <div class="nf-row-head">
+                <div class="nf-row-title-wrap">
+                  <h2 class="nf-row-title">Film Terbaru</h2>
+                  <span id="latest-count" class="nf-row-count mono"></span>
+                </div>
+                <div class="nf-strip-nav" aria-label="Navigasi geser Film Terbaru">
+                  <button id="latest-prev-btn" class="nf-strip-btn" type="button" aria-label="Geser Film Terbaru ke kiri" disabled>
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M10 3.5L5.5 8 10 12.5" />
+                    </svg>
+                  </button>
+                  <button id="latest-next-btn" class="nf-strip-btn" type="button" aria-label="Geser Film Terbaru ke kanan" disabled>
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M6 3.5L10.5 8 6 12.5" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+              <div class="nf-latest-wrap">
+                <div id="latest-rail" class="nf-latest-rail" role="list" aria-label="Daftar Film Terbaru"></div>
+              </div>
+            </section>
+
+            <section id="series-section" class="nf-section js-section" style="display:none;">
               <div class="nf-row-head nf-catalog-head">
                 <div class="nf-row-title-wrap">
                   <h2 class="nf-row-title">Series</h2>
@@ -1209,6 +1233,7 @@ export function renderHomePage(opts: {
           if (seriesQuickInput) seriesQuickInput.value = "";
           if (seriesQuickClear) seriesQuickClear.style.display = "none";
           if (seriesSection) seriesSection.style.display = "none";
+          if (latestSection) latestSection.style.display = "none";
           if (spotTitle) spotTitle.textContent = isUsingAdminSource() ? "Katalog Film Watch-Out" : "Google Drive Pribadi";
           if (spotDesc) {
             spotDesc.textContent = isUsingAdminSource()
@@ -1219,6 +1244,7 @@ export function renderHomePage(opts: {
           if (spotRating) spotRating.style.display = "none";
           if (spotGenre) spotGenre.style.display = "none";
           if (heroCreateBtn) heroCreateBtn.style.display = "none";
+          loadHomeLatest();
           loadHomeCatalog({ force: true });
           loadHomeSeries();
         }
@@ -1269,6 +1295,11 @@ export function renderHomePage(opts: {
         const catalogMoreBtn = document.getElementById("catalog-more-btn");
         const catalogSentinel = document.getElementById("catalog-sentinel");
         const openCatalogBtn = document.getElementById("open-catalog-btn");
+        const latestSection = document.getElementById("latest-section");
+        const latestCountEl = document.getElementById("latest-count");
+        const latestRail = document.getElementById("latest-rail");
+        const latestPrevBtn = document.getElementById("latest-prev-btn");
+        const latestNextBtn = document.getElementById("latest-next-btn");
         const seriesSection = document.getElementById("series-section");
         const seriesCountEl = document.getElementById("series-count");
         const seriesGrid = document.getElementById("series-grid");
@@ -1486,8 +1517,13 @@ export function renderHomePage(opts: {
             if (tmdbMap.has(it.id)) {
               const cached = tmdbMap.get(it.id);
               if (cached) {
-                const sel = kind === "tv" ? '#series-grid .nf-series-card[data-tmdb-id="' + CSS.escape(it.id) + '"]' : '#catalog-rail .nf-card[data-tmdb-id="' + CSS.escape(it.id) + '"]';
-                applyTmdbToCardEl(document.querySelector(sel), cached, it, kind === "tv");
+                const escId = CSS.escape(it.id);
+                const sel = kind === "tv"
+                  ? '#series-grid .nf-series-card[data-tmdb-id="' + escId + '"]'
+                  : '#latest-rail .nf-card[data-tmdb-id="' + escId + '"], #catalog-rail .nf-card[data-tmdb-id="' + escId + '"]';
+                for (const el of document.querySelectorAll(sel)) {
+                  applyTmdbToCardEl(el, cached, it, kind === "tv");
+                }
               }
             } else if (!tmdbPending.has(it.id)) {
               tmdbPending.add(it.id);
@@ -1521,10 +1557,13 @@ export function renderHomePage(opts: {
                   tmdbPending.delete(b.id);
                   if (!meta || !isTmdbActive()) continue;
                   const orig = itemById.get(b.id) || b;
+                  const escId = CSS.escape(b.id);
                   const sel = kind === "tv"
-                    ? '#series-grid .nf-series-card[data-tmdb-id="' + CSS.escape(b.id) + '"]'
-                    : '#catalog-rail .nf-card[data-tmdb-id="' + CSS.escape(b.id) + '"]';
-                  applyTmdbToCardEl(document.querySelector(sel), meta, orig, kind === "tv");
+                    ? '#series-grid .nf-series-card[data-tmdb-id="' + escId + '"]'
+                    : '#latest-rail .nf-card[data-tmdb-id="' + escId + '"], #catalog-rail .nf-card[data-tmdb-id="' + escId + '"]';
+                  for (const el of document.querySelectorAll(sel)) {
+                    applyTmdbToCardEl(el, meta, orig, kind === "tv");
+                  }
                   if (kind === "tv") {
                     if (activeMovieSheetItem && activeMovieSheetKind === "tv" && activeMovieSheetItem.id === b.id) {
                       applyMovieSheetContent(activeMovieSheetItem, "tv");
@@ -1646,9 +1685,11 @@ export function renderHomePage(opts: {
         }
 
         function highlightSelectedCard(fileId) {
-          if (!catalogRail) return;
-          for (const card of catalogRail.querySelectorAll(".nf-card")) {
-            card.classList.toggle("is-selected", card.dataset.fileId === fileId);
+          for (const container of [catalogRail, latestRail]) {
+            if (!container) continue;
+            for (const card of container.querySelectorAll(".nf-card")) {
+              card.classList.toggle("is-selected", card.dataset.fileId === fileId);
+            }
           }
         }
 
@@ -1900,7 +1941,7 @@ export function renderHomePage(opts: {
           }
         }
 
-        function renderShelfCard(v) {
+        function renderShelfCard(v, cardOpts = {}) {
           const card = document.createElement("button");
           card.type = "button";
           card.className = "nf-card";
@@ -1930,8 +1971,8 @@ export function renderHomePage(opts: {
           }
 
           const typePill = document.createElement("span");
-          typePill.className = "nf-type-pill mono";
-          typePill.textContent = "MOVIE";
+          typePill.className = cardOpts.badgeClass ? "nf-type-pill mono " + cardOpts.badgeClass : "nf-type-pill mono";
+          typePill.textContent = cardOpts.badgeText || "MOVIE";
           media.appendChild(typePill);
 
           const qual = detectQualityBadge(v.name);
@@ -2480,9 +2521,78 @@ export function renderHomePage(opts: {
         if (catalogRefreshBtn) {
           catalogRefreshBtn.addEventListener("click", () => {
             seriesDetailCache.clear();
+            loadHomeLatest();
             loadHomeCatalog(true);
             loadHomeSeries();
           });
+        }
+
+        function syncLatestNavButtons() {
+          if (!latestRail || !latestPrevBtn || !latestNextBtn) return;
+          const maxScroll = Math.max(0, latestRail.scrollWidth - latestRail.clientWidth - 2);
+          latestPrevBtn.disabled = latestRail.scrollLeft <= 2;
+          latestNextBtn.disabled = latestRail.scrollLeft >= maxScroll;
+        }
+
+        if (latestRail) {
+          latestRail.addEventListener("scroll", syncLatestNavButtons, { passive: true });
+          window.addEventListener("resize", syncLatestNavButtons, { passive: true });
+        }
+        if (latestPrevBtn && latestRail) {
+          latestPrevBtn.addEventListener("click", () => {
+            const step = Math.max(240, Math.round(latestRail.clientWidth * 0.72));
+            latestRail.scrollBy({ left: -step, behavior: "smooth" });
+          });
+        }
+        if (latestNextBtn && latestRail) {
+          latestNextBtn.addEventListener("click", () => {
+            const step = Math.max(240, Math.round(latestRail.clientWidth * 0.72));
+            latestRail.scrollBy({ left: step, behavior: "smooth" });
+          });
+        }
+
+        let latestReqSeq = 0;
+        async function loadHomeLatest() {
+          if (!HAS_GOOGLE || !latestSection || !latestRail) return;
+          const reqId = ++latestReqSeq;
+          try {
+            const params = new URLSearchParams({
+              scope: "movies",
+              sort: "created",
+              limit: "10",
+              source: activeSource,
+            });
+            const res = await fetch("/api/drive/videos?" + params.toString());
+            if (!res.ok || reqId !== latestReqSeq) return;
+            const data = await res.json();
+            if (reqId !== latestReqSeq) return;
+            const items = Array.isArray(data.files) ? data.files.slice(0, 10) : [];
+            latestRail.textContent = "";
+            if (!items.length) {
+              latestSection.style.display = "none";
+              return;
+            }
+            latestSection.style.display = "grid";
+            if (latestCountEl) latestCountEl.textContent = items.length + " terbaru";
+            const cards = items.map((v) => {
+              const card = renderShelfCard(v, { badgeText: "BARU", badgeClass: "is-new" });
+              if (selectedVideo && selectedVideo.id === v.id) card.classList.add("is-selected");
+              latestRail.appendChild(card);
+              return card;
+            });
+            latestRail.scrollLeft = 0;
+            requestAnimationFrame(syncLatestNavButtons);
+            if (cards.length && window.gsap && !reducedMotion) {
+              window.gsap.fromTo(
+                cards,
+                { x: 20, autoAlpha: 0 },
+                { x: 0, autoAlpha: 1, duration: 0.38, stagger: 0.04, ease: "power3.out", overwrite: "auto", clearProps: "transform" },
+              );
+            }
+            hydrateTmdbItems(items, "movie");
+          } catch {
+            if (reqId === latestReqSeq) latestSection.style.display = "none";
+          }
         }
         if (catalogQuickInput) {
           catalogQuickInput.addEventListener("input", () => {
@@ -3055,6 +3165,7 @@ export function renderHomePage(opts: {
         });
 
         loadActiveRooms();
+        loadHomeLatest();
         loadHomeCatalog();
         loadHomeSeries();
         setInterval(loadActiveRooms, 5000);
@@ -3778,6 +3889,64 @@ export function renderHomePage(opts: {
       -webkit-box-orient: vertical;
       overflow: hidden;
       overflow-wrap: anywhere;
+    }
+
+    /* Horizontal Cinema Strip: Film Terbaru */
+    .nf-strip-nav {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .nf-strip-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.06);
+      color: #FFFFFF;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+      transition: background-color 180ms var(--ease), border-color 180ms var(--ease), opacity 180ms var(--ease), transform 160ms var(--spring);
+    }
+    .nf-strip-btn:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.14);
+      border-color: rgba(255, 255, 255, 0.34);
+    }
+    .nf-strip-btn:active:not(:disabled) { transform: scale(0.94); }
+    .nf-strip-btn:disabled {
+      opacity: 0.3;
+      cursor: default;
+    }
+    .nf-latest-wrap {
+      position: relative;
+      min-width: 0;
+      max-width: 100%;
+    }
+    .nf-latest-rail {
+      display: flex;
+      gap: 14px;
+      overflow-x: auto;
+      overflow-y: visible;
+      scroll-snap-type: x proximity;
+      scroll-behavior: smooth;
+      padding: 6px 2px 12px;
+      scrollbar-width: none;
+      -webkit-overflow-scrolling: touch;
+      min-width: 0;
+    }
+    .nf-latest-rail::-webkit-scrollbar { display: none; }
+    .nf-latest-rail .nf-card {
+      flex: 0 0 clamp(142px, 39vw, 178px);
+      width: clamp(142px, 39vw, 178px);
+      scroll-snap-align: start;
+    }
+    .nf-type-pill.is-new {
+      background: rgba(229, 9, 20, 0.92);
+      border-color: rgba(255, 255, 255, 0.24);
+      color: #FFFFFF;
     }
 
     /* Vertical Responsive 2:3 Cinema Poster Grid */
